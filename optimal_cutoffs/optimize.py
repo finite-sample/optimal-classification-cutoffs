@@ -39,13 +39,6 @@ logger = logging.getLogger(__name__)
 # ============================================================================
 
 
-@numba_with_fallback(nopython=True, fastmath=True, cache=True)
-def fast_f1_score(tp: float, tn: float, fp: float, fn: float) -> float:
-    """Compute F1 score from confusion matrix."""
-    denom = 2.0 * tp + fp + fn
-    return 2.0 * tp / denom if denom > 0.0 else 0.0
-
-
 @numba_with_fallback(nopython=True, cache=True)
 def compute_confusion_matrix_weighted(
     labels: np.ndarray, predictions: np.ndarray, weights: np.ndarray | None
@@ -89,58 +82,6 @@ def compute_confusion_matrix_weighted(
 # ============================================================================
 # Fast Kernels (Numba JIT-compiled)
 # ============================================================================
-
-
-@jit(nopython=True, fastmath=True, cache=True)
-def sort_scan_kernel(
-    labels: np.ndarray,
-    scores: np.ndarray,
-    weights: np.ndarray,
-    inclusive: bool,
-) -> tuple[float, float]:
-    """Numba sort-and-scan for F1. Honors inclusive operator at boundaries.
-
-    Note: weights must be a valid array (use np.ones for uniform weights).
-    """
-    n = labels.shape[0]
-    order = np.argsort(-scores)
-    sorted_labels = labels[order]
-    sorted_scores = scores[order]
-    sorted_weights = weights[order]
-
-    tp = 0.0
-    fn = 0.0
-    fp = 0.0
-    tn = 0.0
-
-    for i in range(n):
-        if sorted_labels[i] == 1:
-            fn += sorted_weights[i]
-        else:
-            tn += sorted_weights[i]
-
-    eps = 1e-10
-    best_threshold = sorted_scores[0] + (eps if inclusive else 0.0)
-    best_score = fast_f1_score(tp, tn, fp, fn)
-
-    for i in range(n):
-        w = sorted_weights[i]
-        if sorted_labels[i] == 1:
-            tp += w
-            fn -= w
-        else:
-            fp += w
-            tn -= w
-
-        score = fast_f1_score(tp, tn, fp, fn)
-        if score > best_score:
-            best_score = score
-            if i < n - 1:
-                best_threshold = 0.5 * (sorted_scores[i] + sorted_scores[i + 1])
-            else:
-                best_threshold = sorted_scores[i] - (eps if inclusive else 0.0)
-
-    return best_threshold, best_score
 
 
 @jit(nopython=True, fastmath=True, cache=True)
@@ -342,68 +283,11 @@ def optimize_sort_scan(
     operator: str = ">=",
 ) -> OptimizationResult:
     """Sort-and-scan optimization for piecewise-constant metrics."""
-    from .validation import get_sample_weights
+    from .piecewise import optimal_threshold_sortscan
 
-    logger.debug("Using sort_scan optimization for %s metric", metric)
-    labels, scores, _ = validate_binary_classification(labels, scores, weights)
-    weights = get_sample_weights(weights, len(labels))
-
-    if metric.lower() in ("f1", "f1_score"):
-        threshold, score = sort_scan_kernel(
-            labels, scores, weights, inclusive=(operator == ">=")
-        )
-    else:
-        # _generic_sort_scan can handle None weights, but pass the array for consistency
-        threshold, score = _generic_sort_scan(labels, scores, metric, weights, operator)
-
-    threshold = _probability_cut(threshold)
-    return binary_decision(
-        threshold=float(threshold),
-        score=float(score),
-        method="sort_scan",
-        comparison=operator,
-        metric=metric,
+    return optimal_threshold_sortscan(
+        labels, scores, metric, sample_weight=weights, inclusive=operator == ">="
     )
-
-
-def _generic_sort_scan(
-    labels: np.ndarray,
-    scores: np.ndarray,
-    metric: str,
-    weights: np.ndarray | None,
-    operator: str,
-) -> tuple[float, float]:
-    """Generic sort-and-scan implementation for any metric."""
-    if len(labels) == 0:
-        return 0.5, 0.0
-
-    from .metrics_core import METRICS
-
-    metric_fn = METRICS[metric].fn
-
-    order = np.argsort(scores)  # ascending
-    sorted_scores = scores[order]
-
-    eps = 1e-10  # default tolerance for boundary conditions
-    boundary_thresholds = np.array(
-        [sorted_scores[0] - eps, sorted_scores[-1] + eps], dtype=float
-    )
-    all_thresholds = np.unique(
-        np.concatenate([np.unique(sorted_scores), boundary_thresholds])
-    )
-
-    best_threshold = float(all_thresholds[0])
-    best_score = -np.inf
-
-    for thr in all_thresholds:
-        preds = (scores >= thr) if operator == ">=" else (scores > thr)
-        tp, tn, fp, fn = compute_confusion_matrix_weighted(labels, preds, weights)
-        s = float(metric_fn(tp, tn, fp, fn))
-        if s > best_score:
-            best_score = s
-            best_threshold = float(thr)
-
-    return best_threshold, float(best_score)
 
 
 def optimize_scipy(
@@ -422,13 +306,15 @@ def optimize_scipy(
     from .metrics_core import METRICS
 
     # All metric functions now available through registry
-    metric_fn = METRICS[metric].fn
+    info = METRICS[metric]
+    metric_fn = info.fn
+    direction = 1 if info.maximize else -1
 
     def objective(threshold: float) -> float:
         preds = (scores >= threshold) if operator == ">=" else (scores > threshold)
         tp, tn, fp, fn = compute_confusion_matrix_weighted(labels, preds, weights)
         score = float(metric_fn(tp, tn, fp, fn))
-        return -score
+        return -direction * score
 
     eps = 1e-10  # default tolerance for boundary conditions
     score_min, score_max = float(np.min(scores)), float(np.max(scores))
@@ -444,7 +330,7 @@ def optimize_scipy(
             raise RuntimeError("SciPy did not converge")
         cut = result.x  # pyright: ignore[reportAttributeAccessIssue]
         optimal_threshold = _probability_cut(cut)
-        optimal_score = -objective(optimal_threshold)
+        optimal_score = -direction * objective(optimal_threshold)
     except Exception:
         logger.warning("Scipy optimization failed, falling back to sort_scan")
         fallback = optimize_sort_scan(labels, scores, metric, weights, operator)
@@ -479,7 +365,9 @@ def optimize_gradient(
     from .metrics_core import METRICS, is_piecewise_metric
 
     # All metric functions now available through registry
-    metric_fn = METRICS[metric].fn
+    info = METRICS[metric]
+    metric_fn = info.fn
+    direction = 1 if info.maximize else -1
 
     if is_piecewise_metric(metric):
         logger.warning(
@@ -498,15 +386,23 @@ def optimize_gradient(
     lo = float(np.min(scores)) - 1e-10
     hi = float(np.max(scores)) + 1e-10
 
+    best = direction * evaluate_metric(threshold)
     for _ in range(max_iter):
         h = 1e-8
-        grad = (evaluate_metric(threshold + h) - evaluate_metric(threshold - h)) / (
-            2.0 * h
-        )
+        left = direction * evaluate_metric(threshold - h)
+        right = direction * evaluate_metric(threshold + h)
+        grad = (right - left) / (2.0 * h)
         if abs(grad) < tol:
             break
-        threshold += learning_rate * grad
-        threshold = float(np.clip(threshold, lo, hi))
+        # A finite difference across a jump can overshoot the better neighbor.
+        step = float(np.clip(threshold + learning_rate * grad, lo, hi))
+        neighbor = float(np.clip(threshold + np.copysign(h, grad), lo, hi))
+        value, candidate = max(
+            (direction * evaluate_metric(t), t) for t in (step, neighbor)
+        )
+        if value <= best:
+            break
+        best, threshold = value, candidate
 
     threshold = _probability_cut(threshold)
     final_score = evaluate_metric(threshold)
