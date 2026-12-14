@@ -59,7 +59,7 @@ def test_fitted_state_is_protected(fit, p):
     for field in (fit.thresholds, fit.scores):
         with pytest.raises(ValueError, match="read-only"):
             field[:] = 1
-        with pytest.raises(ValueError, match="WRITEABLE"):
+        with pytest.raises(ValueError, match=r"cannot set .* flag to True"):
             field.setflags(write=True)
     with pytest.raises(FrozenInstanceError):
         fit.method = "other"
