@@ -107,7 +107,8 @@ class OptimizationResult:
             lines.append(f"Predicted positives {details['k_realized']}")
         if details.get("tie_discrepancy", 0) > 1e-12:
             lines.append(
-                f"Unrestricted scan {details['score_theoretical']:.6g} | "
+                f"Scan before enforcing ties (order-dependent) "
+                f"{details['score_theoretical']:.6g} | "
                 f"achieved {details['score_actual']:.6g} "
                 "(equal scores must stay together)"
             )
