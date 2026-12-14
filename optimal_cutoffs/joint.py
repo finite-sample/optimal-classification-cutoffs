@@ -150,7 +150,13 @@ def joint_thresholds(
         ValueError: If the search is unknown or exact enumeration is too large.
     """
     active = w > 0
-    problem = _Problem(p[active], w[active], beta, comparison, importance)
+    p, w = p[active], w[active]
+    if method != "independent":
+        # Identical rows always choose the same class. Frequency expansion
+        # must not change the search budget or trigger the exact-work guard.
+        p, groups = np.unique(p, axis=0, return_inverse=True)
+        w = np.bincount(groups.ravel(), weights=w)
+    problem = _Problem(p, w, beta, comparison, importance)
     endpoint = 0.0 if comparison == ">" else 1.0
     grid = [np.unique(np.r_[col, endpoint]) for col in problem.p.T]
     work = prod(map(len, grid)) * problem.p.size

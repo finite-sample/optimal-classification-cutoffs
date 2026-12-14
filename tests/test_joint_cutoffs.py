@@ -138,3 +138,14 @@ def test_explicit_sorted_scan_selects_independent_search(method):
 def test_binary_does_not_silently_ignore_method():
     with pytest.raises(ValueError, match=r"minimize.*auto, sort_scan"):
         optimize_thresholds(None, [0.2, 0.8], mode="expected", method="minimize")
+
+
+@pytest.mark.parametrize(("requested", "copies"), [("auto", 2), ("exact", 100)])
+def test_frequency_replication_cannot_change_the_search_budget(requested, copies):
+    # 25 rows cost 1,318,200 entries. Replication alone used to cross both caps.
+    p = np.random.default_rng(17).dirichlet(np.ones(3), size=25)
+    weighted = fit(p, sample_weight=np.full(len(p), copies), method=requested)
+    expanded = fit(np.repeat(p, copies, axis=0), method=requested)
+    assert expanded.method == weighted.method == "exact"
+    assert expanded.score == pytest.approx(weighted.score)
+    np.testing.assert_array_equal(expanded.predict(p), weighted.predict(p))

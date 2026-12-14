@@ -66,9 +66,38 @@ Choosing a search
   ``method="sort_scan"`` also selects these independent scans.
 
 Enumeration cost grows as the product of the column grid sizes. Multiply
-that product by the number of positive-weight rows and classes to estimate
-the work. Auto enumerates up to 2 million such entries. An explicit exact
+that product by the number of distinct positive-weight probability rows
+and the number of classes to estimate the work. Identical rows always
+receive the same prediction, so joint search adds their weights together.
+Expanding frequency weights into repeated rows leaves this budget unchanged.
+Auto enumerates up to 2 million such entries. An explicit exact
 request above 50 million raises an error. Enumeration runs in batches.
+
+What extra computation buys
+----------------------------
+
+For large inputs, keep ``auto`` unless fitting time is critical. Run
+``python benchmarks/joint_search.py`` to compare 45 simulations across
+three sizes (300 rows and 5 classes, 2,000 and 8, 10,000 and 5), three
+probability patterns (balanced, skewed and skewed in tenths) and five seeds.
+Each fit is scored again on 5,000 fresh rows from the same distribution.
+
+================  ==========  ==========  =============
+Search            Fit F1      Fresh F1    Mean time
+================  ==========  ==========  =============
+Independent       0.431396    0.432032    3.7 ms
+Two starts        0.456108    0.455400    43.5 ms
+Six starts        0.456125    0.455340    130.0 ms
+================  ==========  ==========  =============
+
+The experimental search adds four starts at column quantiles of 25, 50,
+75 and 90 percent. It barely improved the fit and showed no average gain
+on fresh rows, so it is only in the benchmark. Both scores are macro F1
+from expected counts. Real labels and miscalibration could change the
+ranking. Times are illustrative. In a separate 10,000-row skewed run,
+peak allocations traced during fitting were 1.85 MiB for independent
+search and 1.94 MiB for either joint search. These exclude the input
+and do not measure total process memory.
 
 Reading the diagnostics
 -----------------------
