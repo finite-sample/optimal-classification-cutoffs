@@ -149,7 +149,7 @@ def optimize_micro_multilabel(
         max_iter: Maximum coordinate ascent iterations. Defaults to 30.
         sample_weight: Sample weights. Shape: (n_samples,). Optional.
         comparison: Comparison operator. Defaults to ">".
-        tolerance: Convergence tolerance. Defaults to 1e-12.
+        tolerance: Convergence tolerance. Defaults to 1e-10.
 
     Returns:
         Result with per-label thresholds optimized for micro averaging
@@ -274,7 +274,8 @@ def optimize_multilabel(
         sample_weight: Sample weights. Shape: (n_samples,). Optional.
         comparison: Comparison operator. Defaults to ">".
         tolerance: Numerical tolerance. Defaults to 1e-10.
-        max_iter: Maximum passes for micro coordinate ascent.
+        max_iter: Maximum passes for micro coordinate ascent (default 30).
+            Omit this option for macro averaging, which rejects it.
 
     Returns:
         Result with optimal thresholds and metric score
