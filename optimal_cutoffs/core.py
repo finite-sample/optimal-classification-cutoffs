@@ -99,6 +99,21 @@ class OptimizationResult:
             f"Thresholds {self.thresholds} | {self.metric} scores {scores}",
         ]
         details = self.diagnostics or {}
+        if "independent_score" in details:
+            lines.append(
+                f"Score {self.score:.6f} | independent cutoffs "
+                f"{details['independent_score']:.6f}"
+            )
+        if details.get("optimality") == "global":
+            lines.append(
+                "Global optimum over class cutoffs | "
+                f"{details['vectors_evaluated']:,} vectors"
+            )
+        elif details.get("optimality") == "approximate":
+            lines.append(
+                "Approximate | upper bound on improvement "
+                f"{details['gap_upper_bound']:.6g}"
+            )
         if "direction" in details and "tie_policy" in details:
             lines.append(f"Objective {details['direction']} | {details['tie_policy']}")
         if "inclusive" in details and self.task == Task.BINARY:
