@@ -17,7 +17,7 @@ from typing import TYPE_CHECKING
 import numpy as np
 
 from .core import OptimizationResult, Task
-from .validation import make_label_predictor
+from .validation import make_label_predictor, validate_multilabel_inputs
 
 if TYPE_CHECKING:
     from numpy.typing import ArrayLike
@@ -68,18 +68,7 @@ def optimize_macro_multilabel(
     """
     from .binary import optimize_metric_binary
 
-    # Validate inputs for multilabel
-    y_true = np.asarray(y_true, dtype=np.int8)
-    y_score = np.asarray(y_score, dtype=np.float64)
-
-    if y_true.ndim != 2:
-        raise ValueError(f"Multilabel y_true must be 2D, got shape {y_true.shape}")
-    if y_score.ndim != 2:
-        raise ValueError(f"Multilabel y_score must be 2D, got shape {y_score.shape}")
-    if y_true.shape != y_score.shape:
-        raise ValueError(
-            f"Shape mismatch: labels {y_true.shape} vs probs {y_score.shape}"
-        )
+    y_true, y_score = validate_multilabel_inputs(y_true, y_score)
 
     if sample_weight is not None:
         sample_weight = np.asarray(sample_weight, dtype=np.float64)
@@ -94,7 +83,7 @@ def optimize_macro_multilabel(
 
     for j in range(n_labels):
         # Extract binary problem for label j
-        y_true_j = y_true[:, j] if y_true.ndim == 2 else (y_true == j).astype(int)
+        y_true_j = y_true[:, j]
         y_score_j = y_score[:, j]
 
         # Optimize threshold for this label
@@ -167,19 +156,7 @@ def optimize_micro_multilabel(
         should_maximize_metric,
     )
 
-    # Validate inputs for multilabel
-    labels_arr: np.ndarray = np.asarray(y_true, dtype=np.int8)
-    proba_arr: np.ndarray = np.asarray(y_score, dtype=np.float64)
-
-    if labels_arr.ndim != 2:
-        raise ValueError(f"Multilabel y_true must be 2D, got shape {labels_arr.shape}")
-    if proba_arr.ndim != 2:
-        raise ValueError(f"Multilabel y_score must be 2D, got shape {proba_arr.shape}")
-    if labels_arr.shape != proba_arr.shape:
-        raise ValueError(
-            f"Shape mismatch: labels {labels_arr.shape} vs probs {proba_arr.shape}"
-        )
-
+    labels_arr, proba_arr = validate_multilabel_inputs(y_true, y_score)
     n_samples, n_labels = labels_arr.shape
 
     from .validation import get_sample_weights

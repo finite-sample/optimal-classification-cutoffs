@@ -39,31 +39,15 @@ def validate_binary_labels(labels: ArrayLike) -> NDArray[np.int8]:
     if np.any(np.isinf(temp_arr)):
         raise ValueError("cannot convert float inf to integer")
 
-    # Try conversion to int8, but catch potential overflow/conversion errors
-    try:
-        arr = np.asarray(labels, dtype=np.int8)
-    except (ValueError, OverflowError) as e:
-        raise ValueError(f"Cannot convert labels to int8: {e}") from e
-
-    if arr.ndim != 1:
-        raise ValueError(f"Labels must be 1D, got shape {arr.shape}")
-
-    if arr.size == 0:
+    if temp_arr.ndim != 1:
+        raise ValueError(f"Labels must be 1D, got shape {temp_arr.shape}")
+    if temp_arr.size == 0:
         raise ValueError("Labels cannot be empty")
-
-    # Check for any NaN or inf values after conversion
-    if not np.isfinite(arr).all():
-        raise ValueError("Labels contain non-finite values (NaN or inf)")
-
-    unique = np.unique(arr)
-    if not (
-        np.array_equal(unique, [0, 1])
-        or np.array_equal(unique, [0])
-        or np.array_equal(unique, [1])
-    ):
-        raise ValueError(f"Labels must be binary (0 or 1), got unique values: {unique}")
-
-    return arr
+    if not np.all((temp_arr == 0) | (temp_arr == 1)):
+        raise ValueError(
+            f"Labels must be binary (0 or 1), got unique values: {np.unique(temp_arr)}"
+        )
+    return temp_arr.astype(np.int8)
 
 
 def validate_multiclass_labels(
@@ -81,7 +65,14 @@ def validate_multiclass_labels(
     Raises:
         ValueError: If labels are invalid
     """
-    arr = np.asarray(labels, dtype=np.int32)
+    raw = np.asarray(labels, dtype=float)
+    if (
+        not np.isfinite(raw).all()
+        or np.any(raw != np.trunc(raw))
+        or np.any(np.abs(raw) > np.iinfo(np.int32).max)
+    ):
+        raise ValueError("Labels must be non-negative integers in the int32 range")
+    arr = raw.astype(np.int32)
 
     if arr.ndim != 1:
         raise ValueError(f"Labels must be 1D, got shape {arr.shape}")
@@ -159,6 +150,23 @@ def validate_probabilities(
             )
 
     return arr
+
+
+def validate_multilabel_inputs(
+    labels: ArrayLike, scores: ArrayLike
+) -> tuple[NDArray[np.int8], NDArray[np.float64]]:
+    """Check indicator values before casting and allow independent probabilities."""
+    y, p = np.asarray(labels), np.asarray(scores)
+    if y.ndim != 2:
+        raise ValueError(f"Multilabel y_true must be 2D, got shape {y.shape}")
+    if p.ndim != 2:
+        raise ValueError(f"Multilabel y_score must be 2D, got shape {p.shape}")
+    if y.shape != p.shape:
+        raise ValueError(f"Shape mismatch: labels {y.shape} vs probs {p.shape}")
+    return (
+        validate_binary_labels(y.ravel()).reshape(y.shape),
+        validate_probabilities(p.ravel(), binary=True).reshape(p.shape),
+    )
 
 
 def validate_weights(weights: ArrayLike, n_samples: int) -> NDArray[np.float64]:
@@ -360,7 +368,11 @@ def make_binary_predictor(threshold: float, comparison: str = ">"):
     """
 
     def predict(probs):
-        p = normalize_binary_probabilities(np.asarray(probs))
+        p = validate_probabilities(
+            normalize_binary_probabilities(np.asarray(probs)),
+            binary=True,
+            require_proba=False,
+        )
         return apply_threshold(p, threshold, comparison)
 
     return FittedRule("binary_threshold", predict, comparison)

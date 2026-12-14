@@ -417,6 +417,8 @@ def bayes_optimal_decisions(
         raise ValueError(
             "utility_matrix must be 2D array with at least one class and action"
         )
+    if not np.isfinite(matrix).all():
+        raise ValueError("Costs and utilities must be finite")
     n_classes, n_actions = matrix.shape
 
     def expected_values(probs):
@@ -428,6 +430,13 @@ def bayes_optimal_decisions(
                 f"probabilities has {p.shape[1]} classes but "
                 f"utility_matrix has {n_classes}"
             )
+        if (
+            not p.size
+            or not np.isfinite(p).all()
+            or np.any((p < 0) | (p > 1))
+            or not np.allclose(p.sum(axis=1), 1.0, rtol=1e-3)
+        ):
+            raise ValueError("Expected finite probabilities in [0, 1] summing to one")
         return p @ matrix
 
     def predict_bayes_decisions(probabilities_new):
