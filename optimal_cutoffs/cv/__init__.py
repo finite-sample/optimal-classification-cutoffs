@@ -40,16 +40,20 @@ def _held_out_score(result, truth, probabilities, metric, weights):
     if result.task == Task.MULTICLASS:
         if truth.ndim == 2:
             truth = truth.argmax(axis=1)
-        if metric == "accuracy":
+        if predicted.ndim == 1 and metric == "accuracy":
             return float(np.average(predicted == truth, weights=weights))
         classes = np.arange(probabilities.shape[1])
         truth = truth[:, None] == classes
-        predicted = predicted[:, None] == classes
+        # Independent empirical fits already return one decision per column.
+        if predicted.ndim == 1:
+            predicted = predicted[:, None] == classes
     matrices = [
         confusion_matrix_from_predictions(y, decision, weights)
         for y, decision in zip(truth.T, predicted.T, strict=True)
     ]
     average = result.average
+    if average == Average.MICRO:
+        return get_metric_function(metric)(*np.sum(matrices, axis=0))
     if average in (Average.AUTO, Average.NONE):
         average = Average.MACRO
     return multiclass_metric_ovr(matrices, metric, average.value)

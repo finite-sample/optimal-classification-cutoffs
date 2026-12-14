@@ -36,3 +36,10 @@ The training portions can overlap across folds. Their cutoffs are dependent,
 so a standard error that assumes independent draws can mislead. Refit on
 all validation rows after choosing the procedure. Use separate test rows to
 assess the final rule.
+
+For a single winner, accuracy is the share of correctly classified rows.
+Independent empirical multiclass fits can return a binary column for each
+class. Those decisions are scored column by column, like multilabel output.
+Macro F1 averages over every column, including classes absent from both
+predictions and labels on a fold. An absent class contributes zero.
+Micro averaging pools the confusion counts first.

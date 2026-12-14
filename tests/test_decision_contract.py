@@ -232,3 +232,41 @@ def test_expected_helper_accepts_list_labels():
     p = np.array([[0.7, 0.3], [0.4, 0.6]])
     fit = dinkelbach_expected_fbeta_multilabel(p, average="weighted", y_true=[0, 1])
     assert np.isfinite(fit.score)
+
+
+@pytest.mark.parametrize("metric", ["precision", "accuracy", "f1"])
+@pytest.mark.parametrize("size", [3, 6])
+def test_independent_multiclass_cv_scores_indicator_columns(metric, size):
+    from sklearn.metrics import accuracy_score, f1_score, precision_score
+    from sklearn.model_selection import PredefinedSplit
+
+    from optimal_cutoffs import cv
+
+    p = np.tile([[0.7, 0.2, 0.1], [0.1, 0.8, 0.1], [0.1, 0.2, 0.7]], (3, 1))
+    y = np.tile([0, 1, 2], 3)
+    p[-1] = [0.6, 0.3, 0.1]
+    options = {"metric": metric, "comparison": ">="}
+    rule = optimize_thresholds(y[:-size], p[:-size], **options)
+    pred = rule.predict(p[-size:])
+    truth = np.eye(3)[y[-size:]]
+    scorer = {"precision": precision_score, "accuracy": accuracy_score, "f1": f1_score}
+    extra = {} if metric == "accuracy" else {"zero_division": 0}
+    expected = np.mean(
+        [scorer[metric](truth[:, j], pred[:, j], **extra) for j in range(3)]
+    )
+    split = PredefinedSplit([-1] * (9 - size) + [0] * size)
+    _, scores = cv.cross_validate(y, p, cv=split, **options)
+    assert scores[0] == pytest.approx(expected)
+
+
+def test_multilabel_micro_accuracy_scores_all_decisions():
+    from sklearn.model_selection import PredefinedSplit
+
+    from optimal_cutoffs import cv
+
+    p = np.array([[0.2, 0.1], [0.8, 0.9], [0.9, 0.3], [0.8, 0.8]])
+    y = np.array([[0, 0], [1, 1], [1, 0], [0, 1]])
+    opts = {"task": "multilabel", "average": "micro", "metric": "accuracy"}
+    fit = optimize_thresholds(y[:2], p[:2], **opts)
+    _, scores = cv.cross_validate(y, p, cv=PredefinedSplit([-1, -1, 0, 0]), **opts)
+    assert scores[0] == pytest.approx(np.mean(fit.predict(p[2:]) == y[2:]))

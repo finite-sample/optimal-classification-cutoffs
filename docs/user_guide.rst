@@ -24,7 +24,11 @@ Tasks and averages
 
 Use a vector of positive-class scores for binary classification. For a
 matrix, columns represent classes or labels. Use ``task="multiclass"``
-for one winner and ``task="multilabel"`` when several labels can apply.
+for mutually exclusive true classes and ``task="multilabel"`` when several
+labels can apply. For one predicted winner, use expected multiclass F1
+with calibrated probabilities or empirical F1 with ``method="coord_ascent"``
+and strict comparison. Empirical independent fits return a binary matrix
+and can select multiple classes, even with multiclass training labels.
 Specify the task if row sums could make automatic detection ambiguous.
 
 Macro averaging gives each class equal weight. Weighted averaging uses

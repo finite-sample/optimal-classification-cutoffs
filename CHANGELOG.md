@@ -29,6 +29,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Cross-validation now uses the fitted predictor on held-out rows. In a
   three-class regression case, the old margin rule scored 0.466667 even
   though the fitted decisions match all three labels and score 1.0.
+  Independent empirical predictions are evaluated column by column.
+  Macro F1 now includes all columns, counting a class absent from both
+  labels and predictions as zero. Micro scores use pooled counts.
   The weighted expected multilabel helper also accepts list labels.
 - Matrix decisions report mean cost in the original units. Two optimal
   action costs of 0.8 and 0.4 now report 0.6 instead of -0.6. Predictions
