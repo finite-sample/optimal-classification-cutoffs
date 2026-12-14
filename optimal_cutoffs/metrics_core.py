@@ -48,9 +48,13 @@ def fbeta_from_counts(
     predicted_factor, actual_factor = (
         ((1 / beta) ** 2, 1.0) if beta > 1 else (1.0, beta**2)
     )
-    denominator = predicted_factor * predicted + actual_factor * actual
+    # Only halve large counts. Halving a subnormal mass can round it to zero.
+    scale = np.where(np.maximum(predicted, actual) > np.finfo(float).max / 2, 0.5, 1.0)
+    denominator = (predicted_factor * scale) * predicted + (
+        actual_factor * scale
+    ) * actual
     return np.divide(
-        (predicted_factor + actual_factor) * tp,
+        ((predicted_factor + actual_factor) * scale) * tp,
         denominator,
         out=np.zeros_like(denominator, dtype=float),
         where=denominator > 0,
@@ -293,6 +297,8 @@ def f1_score(
 
     Automatically handles both scalar and array inputs via NumPy broadcasting.
     """
+    if np.any(np.maximum(np.maximum(tp, fp), fn) > np.finfo(float).max / 4):
+        return fbeta_from_counts(tp, tp + fp, tp + fn, 1.0)
     return _safe_div(2 * tp, 2 * tp + fp + fn)
 
 

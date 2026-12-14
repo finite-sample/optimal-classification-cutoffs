@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING
 import numpy as np
 
 from ..api import optimize_thresholds
-from ..core import Average, OptimizationResult, Task
+from ..core import Average, OptimizationResult, Task, infer_task_with_explanation
 from ..metrics_core import (
     METRICS,
     compute_multiclass_metrics_from_labels,
@@ -18,6 +18,11 @@ from ..metrics_core import (
     get_metric_function,
     multiclass_metric_ovr,
     should_maximize_metric,
+)
+from ..validation import (
+    validate_binary_labels,
+    validate_multiclass_labels,
+    validate_multilabel_inputs,
 )
 
 if TYPE_CHECKING:
@@ -41,8 +46,6 @@ def _held_out_score(fit, truth, predicted, metric, weights):
     if average in (Average.AUTO, Average.NONE):
         average = Average.MACRO
     if fit.task == Task.MULTICLASS:
-        if truth.ndim == 2:
-            truth = truth.argmax(axis=1)
         return compute_multiclass_metrics_from_labels(
             truth, predicted, metric, average.value, weights, fit.n_classes
         )
@@ -136,10 +139,29 @@ def _evaluate(y, p, metric, cv, seed, options, inner_cv=None):
         raise ValueError(
             f"Unknown metric: '{metric}'. Available metrics: {list(METRICS)}"
         )
+    # A fold can accidentally have row sums of one on a multilabel task.
+    y, p = np.asarray(y), np.asarray(p)
+    task = options.get("task", Task.AUTO)
+    if isinstance(task, str):
+        task = Task(task.lower())
+    if task == Task.AUTO:
+        task, _, _ = infer_task_with_explanation(y, p)
+    if task == Task.BINARY:
+        y = validate_binary_labels(y)
+    elif task == Task.MULTILABEL:
+        y, p = validate_multilabel_inputs(y, p)
+    else:
+        if p.ndim != 2:
+            raise ValueError("Multiclass scores must be 2D")
+        if y.ndim == 2:
+            y, p = validate_multilabel_inputs(y, p)
+            if np.any(y.sum(axis=1) != 1):
+                raise ValueError("Multiclass indicators require one true class per row")
+            y = y.argmax(axis=1)
+        y = validate_multiclass_labels(y, p.shape[1])
+    options = {**options, "task": task}
     thresholds, scores = [], []
-    for yt, pt, kwargs, yv, pv, w in _folds(
-        np.asarray(y), np.asarray(p), cv, seed, options
-    ):
+    for yt, pt, kwargs, yv, pv, w in _folds(y, p, cv, seed, options):
         fixed = inner_cv is not None and _select_baseline(
             yt, pt, metric, inner_cv, seed, kwargs
         )

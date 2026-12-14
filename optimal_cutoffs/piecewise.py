@@ -15,7 +15,7 @@ Notes on `require_proba`:
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any, Literal
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
@@ -105,14 +105,6 @@ def _compute_threshold_midpoint(
     return inc if inclusive else exc
 
 
-def _realized_k(p_sorted: Array, threshold: float, inclusive: bool) -> int:
-    """Count positives among p_sorted (descending) at a threshold and comparison."""
-    q = -p_sorted
-    t = -threshold
-    side: Literal["left", "right"] = "right" if inclusive else "left"
-    return int(np.searchsorted(q, t, side=side))
-
-
 def optimal_threshold_sortscan(
     y_true: Array,
     y_score: Array,
@@ -158,11 +150,13 @@ def optimal_threshold_sortscan(
     """
     # 0) Resolve metric to vectorized function
     if isinstance(metric, str):
-        from .metrics_core import get_metric_function
+        from .metrics_core import get_metric_function, should_maximize_metric
 
         metric_fn = get_metric_function(metric)
+        maximize = should_maximize_metric(metric)
     else:
         metric_fn = metric
+        maximize = True
 
     # 1) Validate inputs
     y, p, _ = validate_binary_classification(
@@ -171,8 +165,11 @@ def optimal_threshold_sortscan(
     n = y.shape[0]
     weights = get_sample_weights(sample_weight, n)
 
-    # 2) Sort once by descending score (stable)
+    # Only positive mass defines the cutoff. Report decisions on every row.
     order = np.argsort(-p, kind="mergesort")
+    if sample_weight is not None:
+        order = order[weights[order] > 0]
+        n = len(order)
     y_sorted = y[order]
     p_sorted = p[order]
     w_sorted = weights[order]
@@ -182,18 +179,19 @@ def optimal_threshold_sortscan(
         y_sorted, w_sorted
     )
 
-    # 4) Vectorized metric over all cuts; take argmax
+    # 4) Vectorized metric over all cuts
     score_vec = apply_metric_to_confusion_counts(
         metric_fn, tp_vec, tn_vec, fp_vec, fn_vec
     )
-    k_star = int(np.argmax(score_vec))
+    select = np.argmax if maximize else np.argmin
+    k_star = int(select(score_vec))
     score_theoretical = float(score_vec[k_star])
 
     # A scalar threshold can include either all or none of a tied score group.
     k_cut = k_star
     if 0 < k_star < n and p_sorted[k_star - 1] == p_sorted[k_star]:
         cuts = np.flatnonzero(np.r_[True, p_sorted[:-1] != p_sorted[1:], True])
-        k_cut = int(cuts[np.argmax(score_vec[cuts])])
+        k_cut = int(cuts[select(score_vec[cuts])])
     threshold = _compute_threshold_midpoint(p_sorted, k_cut, inclusive, tolerance)
 
     # 6) Evaluate the achieved score at that threshold (handles ties & numerics)
@@ -206,10 +204,10 @@ def optimal_threshold_sortscan(
     )
     score_actual = _evaluate_metric_scalar_efficient(metric_fn, tp, tn, fp, fn)
 
-    k_real = _realized_k(p_sorted, threshold, inclusive)
+    k_real = int(pred_labels.sum())
 
     diagnostics = {
-        "direction": "maximize",
+        "direction": "maximize" if maximize else "minimize",
         "tie_policy": "equal scores stay together",
         "k_argmax": k_star,
         "k_realized": k_real,
