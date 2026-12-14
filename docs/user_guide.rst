@@ -29,6 +29,9 @@ labels can apply. Multiclass prediction returns one class index per row.
 Multilabel prediction returns a binary matrix, even when each row of the
 training labels happens to contain just one positive.
 Specify the task if row sums could make automatic detection ambiguous.
+For empirical multiclass fitting and cross-validation, pass class indices
+or one indicator column per class with exactly one positive in each row.
+Cross-validation determines the task once before splitting the data.
 
 Macro averaging gives each class equal weight. Weighted averaging uses
 class support. Micro averaging pools counts before calculating the score.
@@ -69,6 +72,12 @@ second class has the largest margin (0.35 versus 0.10).
 * ``largest_margin`` maximizes probability minus cutoff.
 * ``minimum_expected_cost`` selects the least costly action given all
   probabilities and the action costs.
+
+With empirical multiclass F1, the default strict comparison selects the
+largest-margin rule. Specifying ``comparison=">="`` with ``method="auto"``
+selects independent cutoffs and the highest eligible class instead. This
+can change a prediction even when no score equals its cutoff. To compare
+the two operators under the same rule, use ``method="independent"`` for both.
 
 What the result records
 -----------------------

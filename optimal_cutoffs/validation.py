@@ -5,7 +5,7 @@ import logging
 import numpy as np
 from numpy.typing import ArrayLike, NDArray
 
-from .core import FittedRule
+from .core import FittedRule, Task, infer_task_with_explanation
 
 logger = logging.getLogger(__name__)
 
@@ -167,6 +167,31 @@ def validate_multilabel_inputs(
         validate_binary_labels(y.ravel()).reshape(y.shape),
         validate_probabilities(p.ravel(), binary=True).reshape(p.shape),
     )
+
+
+def resolve_task(task, labels, scores):
+    """Resolve once on the full input so folds cannot infer different tasks."""
+    if isinstance(task, str):
+        task = Task(task.lower())
+    if task == Task.AUTO:
+        return infer_task_with_explanation(labels, scores)
+    return task, [f"Using explicit task: {task.value}"], []
+
+
+def observed_labels(task, labels, scores):
+    """Return class indices for exclusive outcomes and indicators for multilabel."""
+    if task == Task.BINARY:
+        return validate_binary_labels(labels)
+    if task == Task.MULTILABEL:
+        return validate_multilabel_inputs(labels, scores)[0]
+    if scores.ndim != 2:
+        raise ValueError("Multiclass scores must be 2D")
+    if labels.ndim == 2:
+        indicators, _ = validate_multilabel_inputs(labels, scores)
+        if np.any(indicators.sum(axis=1) != 1):
+            raise ValueError("Multiclass indicators require one true class per row")
+        return indicators.argmax(axis=1)
+    return validate_multiclass_labels(labels, scores.shape[1])
 
 
 def validate_weights(weights: ArrayLike, n_samples: int) -> NDArray[np.float64]:

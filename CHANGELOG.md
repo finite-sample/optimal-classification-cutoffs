@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Empirical multiclass fitting now accepts the same one-hot indicator
+  matrices as cross-validation, with one positive per row.
+- Direct multiclass and multilabel algorithms report their method and
+  averaging strategy instead of leaving those fields at `auto`.
+
 ## [4.0.1] - 2026-12-14
 
 ### Fixed

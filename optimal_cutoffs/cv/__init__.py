@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING
 import numpy as np
 
 from ..api import optimize_thresholds
-from ..core import Average, OptimizationResult, Task, infer_task_with_explanation
+from ..core import Average, OptimizationResult, Task
 from ..metrics_core import (
     METRICS,
     compute_multiclass_metrics_from_labels,
@@ -19,11 +19,7 @@ from ..metrics_core import (
     multiclass_metric_ovr,
     should_maximize_metric,
 )
-from ..validation import (
-    validate_binary_labels,
-    validate_multiclass_labels,
-    validate_multilabel_inputs,
-)
+from ..validation import observed_labels, resolve_task
 
 if TYPE_CHECKING:
     from numpy.typing import ArrayLike
@@ -139,26 +135,9 @@ def _evaluate(y, p, metric, cv, seed, options, inner_cv=None):
         raise ValueError(
             f"Unknown metric: '{metric}'. Available metrics: {list(METRICS)}"
         )
-    # A fold can accidentally have row sums of one on a multilabel task.
     y, p = np.asarray(y), np.asarray(p)
-    task = options.get("task", Task.AUTO)
-    if isinstance(task, str):
-        task = Task(task.lower())
-    if task == Task.AUTO:
-        task, _, _ = infer_task_with_explanation(y, p)
-    if task == Task.BINARY:
-        y = validate_binary_labels(y)
-    elif task == Task.MULTILABEL:
-        y, p = validate_multilabel_inputs(y, p)
-    else:
-        if p.ndim != 2:
-            raise ValueError("Multiclass scores must be 2D")
-        if y.ndim == 2:
-            y, p = validate_multilabel_inputs(y, p)
-            if np.any(y.sum(axis=1) != 1):
-                raise ValueError("Multiclass indicators require one true class per row")
-            y = y.argmax(axis=1)
-        y = validate_multiclass_labels(y, p.shape[1])
+    task, _, _ = resolve_task(options.get("task", Task.AUTO), y, p)
+    y = observed_labels(task, y, p)
     options = {**options, "task": task}
     thresholds, scores = [], []
     for yt, pt, kwargs, yv, pv, w in _folds(y, p, cv, seed, options):

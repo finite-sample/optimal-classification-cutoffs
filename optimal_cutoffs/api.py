@@ -7,6 +7,7 @@ Two canonical functions:
 
 from __future__ import annotations
 
+from dataclasses import replace
 from typing import TYPE_CHECKING
 
 import numpy as np
@@ -15,10 +16,10 @@ from .core import (
     Average,
     OptimizationResult,
     Task,
-    infer_task_with_explanation,
     select_average_with_explanation,
     select_method_with_explanation,
 )
+from .validation import observed_labels, resolve_task
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -50,6 +51,8 @@ def optimize_thresholds(
 
     Args:
         y_true: True labels, or None for expected or Bayes decisions.
+            Empirical multiclass fits accept class indices or a binary matrix
+            with exactly one positive per row.
         y_score: Predicted scores/probabilities
             - Binary: 1D array of scores
             - Multiclass: 2D array (n_samples, n_classes)
@@ -161,8 +164,6 @@ def optimize_thresholds(
         )
 
     # Convert string parameters to proper enums
-    if isinstance(task, str):
-        task = Task(task.lower())
     if isinstance(average, str):
         average = Average(average.lower())
 
@@ -171,26 +172,21 @@ def optimize_thresholds(
     if mode == "empirical" and y_true is None:
         raise ValueError("y_true required for empirical optimization")
     y_score = np.asarray(y_score)
-    if y_true is not None:
-        y_true = np.asarray(y_true)
+    labels = None if y_true is None else np.asarray(y_true)
 
     if sample_weight is not None:
         sample_weight = np.asarray(sample_weight)
 
-    # Track all notes and warnings for explainability
-    all_notes = []
-    all_warnings = []
-
-    match task:
-        case Task.AUTO:
-            inferred_task, task_notes, task_warnings = infer_task_with_explanation(
-                y_true, y_score
-            )
-            all_notes.extend(task_notes)
-            all_warnings.extend(task_warnings)
-        case _:
-            inferred_task = task
-            all_notes.append(f"Using explicit task: {task.value}")
+    inferred_task, all_notes, all_warnings = resolve_task(task, labels, y_score)
+    # Solvers already validate vectors. Only the public interface also accepts
+    # one-hot targets, just as cross-validation does.
+    if (
+        mode == "empirical"
+        and inferred_task == Task.MULTICLASS
+        and labels is not None
+        and labels.ndim == 2
+    ):
+        labels = observed_labels(inferred_task, labels, y_score)
 
     match average:
         case _ if inferred_task == Task.BINARY or mode == "bayes":
@@ -221,7 +217,7 @@ def optimize_thresholds(
             y_score,
             task=inferred_task,
             method=method,
-            y_true=y_true,
+            y_true=labels,
             average=inferred_average,
             sample_weight=sample_weight,
             comparison=comparison,
@@ -233,7 +229,7 @@ def optimize_thresholds(
         if utility is None:
             raise ValueError("Binary Bayes mode requires utility")
         result = optimize_utility_binary(
-            y_true,
+            labels,
             y_score,
             utility=dict(utility),
             sample_weight=sample_weight,
@@ -252,7 +248,7 @@ def optimize_thresholds(
         )
     else:
         result = _empirical_thresholds(
-            np.asarray(y_true),
+            np.asarray(labels),
             y_score,
             inferred_task,
             inferred_average,
@@ -263,10 +259,9 @@ def optimize_thresholds(
             tolerance,
             **kwargs,
         )
-    result.notes = all_notes + result.notes
-    result.warnings = all_warnings + result.warnings
+    details = result.diagnostics
     if inferred_task == Task.BINARY:
-        details = result.diagnostics or {}
+        details = dict(details or {})
         details["n_obs"] = len(y_score)
         if sample_weight is not None or "k_realized" not in details:
             chosen = result.predict(y_score)
@@ -275,8 +270,12 @@ def optimize_thresholds(
                 weights = np.asarray(sample_weight, dtype=float)
                 details["total_weight"] = float(weights.sum())
                 details["positive_weight"] = float(weights @ chosen)
-        result.diagnostics = details
-    return result
+    return replace(
+        result,
+        notes=all_notes + result.notes,
+        warnings=all_warnings + result.warnings,
+        diagnostics=details,
+    )
 
 
 def _empirical_thresholds(
@@ -292,73 +291,48 @@ def _empirical_thresholds(
     **kwargs,
 ) -> OptimizationResult:
     """Select a search method only when optimizing against observed labels."""
-    all_notes = []
-
     if method == "auto":
-        n_samples = len(y_true)
-        inferred_method, method_notes = select_method_with_explanation(
+        method, notes = select_method_with_explanation(
             inferred_task,
             metric,
-            n_samples,
+            len(y_true),
             average=inferred_average,
+            comparison=comparison,
         )
-        all_notes.extend(method_notes)
     else:
-        inferred_method = method
-        all_notes.append(f"Using explicit method: {method}")
-
-    final_method = inferred_method
-    if (
-        method == "auto"
-        and inferred_method == "coord_ascent"
-        and inferred_task == Task.MULTICLASS
-        and comparison == ">="
-    ):
-        # Auto-selected coord_ascent but comparison=">=" provided, fall back to
-        # independent
-        final_method = "independent"
-        all_notes.append(
-            "Switched from coord_ascent to independent due to comparison='>=' "
-            "requirement"
-        )
+        notes = [f"Using explicit method: {method}"]
 
     if inferred_task == Task.BINARY:
-        from .binary import optimize_metric_binary
+        from .binary import optimize_metric_binary as solver
+    elif inferred_task == Task.MULTICLASS:
+        from .multiclass import _fit_multiclass as solver
 
-        result = optimize_metric_binary(
-            y_true,
-            y_score,
-            metric=metric,
-            method=final_method,
-            sample_weight=sample_weight,
-            comparison=comparison,
-            tolerance=tolerance,
-            **kwargs,
-        )
+        kwargs["average"] = inferred_average
     else:
-        solver = (
-            _optimize_multiclass
-            if inferred_task == Task.MULTICLASS
-            else _optimize_multilabel
-        )
-        result = solver(
-            y_true,
-            y_score,
-            metric=metric,
-            average=inferred_average,
-            method=final_method,
-            sample_weight=sample_weight,
-            comparison=comparison,
-            tolerance=tolerance,
-            **kwargs,
-        )
-        result.task = inferred_task
-        result.method = final_method
-        result.average = inferred_average
-        result.metric = metric
-    result.notes = all_notes + result.notes
+        from .multilabel import optimize_multilabel as solver
 
-    return result
+        kwargs["average"] = inferred_average.value
+
+    result = solver(
+        y_true,
+        y_score,
+        metric=metric,
+        method=method,
+        sample_weight=sample_weight,
+        comparison=comparison,
+        tolerance=tolerance,
+        **kwargs,
+    )
+    if inferred_task == Task.BINARY:
+        # In particular, keep the real method after a SciPy fallback.
+        return replace(result, notes=notes + result.notes)
+    return replace(
+        result,
+        method=method,
+        average=inferred_average,
+        metric=metric,
+        notes=notes + result.notes,
+    )
 
 
 def optimize_decisions(
@@ -391,105 +365,4 @@ def optimize_decisions(
 
     return bayes_optimal_decisions(
         np.asarray(y_score), cost_matrix=np.asarray(cost_matrix), **kwargs
-    )
-
-
-def _optimize_multiclass(
-    y_true: NDArray,
-    y_score: NDArray,
-    *,
-    metric: str,
-    average: Average,
-    method: str,
-    sample_weight: NDArray | None = None,
-    comparison: str = ">",
-    tolerance: float = 1e-10,
-    **kwargs,
-) -> OptimizationResult:
-    """Route multiclass optimization to appropriate algorithm."""
-    # Empirical mode
-    if average == Average.MICRO:
-        if method not in {"micro", "sort_scan", "minimize"}:
-            raise ValueError("Micro averaging requires a shared-cutoff method")
-        from .multiclass import optimize_micro_multiclass
-
-        return optimize_micro_multiclass(
-            y_true,
-            y_score,
-            metric=metric,
-            method="auto" if method == "micro" else method,
-            sample_weight=sample_weight,
-            comparison=comparison,
-            tolerance=tolerance,
-            **kwargs,
-        )
-
-    class_average = "weighted" if average == Average.WEIGHTED else "macro"
-    match method:
-        case "coord_ascent":
-            # coord_ascent only supports ">" comparison
-            if comparison == ">=":
-                raise NotImplementedError("'>' is required for coord_ascent method")
-            from .multiclass import optimize_ovr_margin
-
-            return optimize_ovr_margin(
-                y_true,
-                y_score,
-                metric=metric,
-                average=class_average,
-                sample_weight=sample_weight,
-                comparison=comparison,
-                tolerance=tolerance,
-                **kwargs,
-            )
-
-        case "independent" | "sort_scan" | "minimize":
-            from .multiclass import optimize_ovr_independent
-
-            return optimize_ovr_independent(
-                y_true,
-                y_score,
-                method="auto" if method == "independent" else method,
-                metric=metric,
-                average=class_average,
-                sample_weight=sample_weight,
-                comparison=comparison,
-                tolerance=tolerance,
-                **kwargs,
-            )
-
-        case "micro":
-            raise ValueError("The multiclass micro method requires average='micro'")
-        case _:
-            raise ValueError(
-                f"Invalid optimization method: '{method}' is not supported for "
-                f"multiclass classification"
-            )
-
-
-def _optimize_multilabel(
-    y_true: NDArray,
-    y_score: NDArray,
-    *,
-    metric: str,
-    average: Average,
-    method: str,
-    sample_weight: NDArray | None = None,
-    comparison: str = ">",
-    tolerance: float = 1e-10,
-    **kwargs,
-) -> OptimizationResult:
-    """Route multilabel optimization to appropriate algorithm."""
-    from .multilabel import optimize_multilabel
-
-    return optimize_multilabel(
-        y_true,
-        y_score,
-        metric=metric,
-        average=average.value,
-        method=method,
-        sample_weight=sample_weight,
-        comparison=comparison,
-        tolerance=tolerance,
-        **kwargs,
     )

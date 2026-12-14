@@ -109,6 +109,7 @@ def optimize_ovr_independent(
         thresholds=optimal_thresholds,
         scores=np.atleast_1d(score),
         predict=predict,
+        method="independent" if method == "auto" else method,
         task=Task.MULTICLASS,
         average=Average(average),
         metric=f"{average}_{metric}_ovr_independent",
@@ -206,6 +207,7 @@ def optimize_ovr_margin(
         thresholds=thresholds.astype(np.float64),
         scores=np.array([best_score]),
         predict=make_margin_predictor(thresholds),
+        method="coord_ascent",
         task=Task.MULTICLASS,
         average=Average(average),
         metric=f"{average}_{metric}_margin_rule",
@@ -298,6 +300,7 @@ def optimize_micro_multiclass(
         scores=np.atleast_1d(score),
         average=Average.MICRO,
         predict=predict,
+        method="micro" if method == "auto" else method,
         task=Task.MULTICLASS,
         metric=f"micro_{metric}",
         n_classes=n_classes,
@@ -353,78 +356,77 @@ def optimize_multiclass(
         >>> # Micro averaging (single threshold)
         >>> result = optimize_multiclass(y_true, y_score, average="micro")
     """
-    match average:
-        case "micro":
-            return optimize_micro_multiclass(
-                y_true,
-                y_score,
-                metric=metric,
-                method=method,
-                sample_weight=sample_weight,
-                comparison=comparison,
-                tolerance=tolerance,
-            )
-        case "macro" | "weighted":
-            match method:
-                case "auto":
-                    # Auto method: choose best method based on metric and comparison
-                    # compatibility
-                    if metric == "f1" and comparison == ">":
-                        # F1 with ">" is supported by coordinate ascent - use it for
-                        # better coupling
-                        return optimize_ovr_margin(
-                            y_true,
-                            y_score,
-                            metric=metric,
-                            average=average,
-                            max_iter=30,
-                            sample_weight=sample_weight,
-                            comparison=comparison,
-                            tolerance=tolerance,
-                        )
-                    # Other metrics/comparisons not supported by coord_ascent - use
-                    # independent
-                    return optimize_ovr_independent(
-                        y_true,
-                        y_score,
-                        metric=metric,
-                        average=average,
-                        method="auto",
-                        sample_weight=sample_weight,
-                        comparison=comparison,
-                        tolerance=tolerance,
-                    )
-                case "coord_ascent":
-                    return optimize_ovr_margin(
-                        y_true,
-                        y_score,
-                        metric=metric,
-                        average=average,
-                        max_iter=30,
-                        sample_weight=sample_weight,
-                        comparison=comparison,
-                        tolerance=tolerance,
-                    )
-                case "independent" | "minimize" | "unique_scan" | "gradient":
-                    # Route legacy and scipy methods to independent optimization
-                    # minimize, unique_scan, gradient are legacy binary methods - use
-                    # independent for multiclass
-                    return optimize_ovr_independent(
-                        y_true,
-                        y_score,
-                        metric=metric,
-                        average=average,
-                        method="auto",
-                        sample_weight=sample_weight,
-                        comparison=comparison,
-                        tolerance=tolerance,
-                    )
-                case _:
-                    raise ValueError(f"Unknown method for macro averaging: {method}")
-        case _:
+    from .core import select_method_with_explanation
+
+    if average not in {"macro", "weighted", "micro"}:
+        raise ValueError(
+            f"Unknown average: {average}. Use 'macro', 'weighted', or 'micro'"
+        )
+    if method == "auto":
+        method, _ = select_method_with_explanation(
+            Task.MULTICLASS,
+            metric,
+            len(np.asarray(y_true)),
+            average=Average(average),
+            comparison=comparison,
+        )
+    elif method in {"gradient", "unique_scan"} and average != "micro":
+        method = "independent"
+    return _fit_multiclass(
+        y_true,
+        y_score,
+        average=Average(average),
+        method=method,
+        metric=metric,
+        comparison=comparison,
+        sample_weight=sample_weight,
+        tolerance=tolerance,
+    )
+
+
+def _fit_multiclass(
+    y_true: ArrayLike,
+    y_score: ArrayLike,
+    *,
+    metric: str,
+    average: Average,
+    method: str,
+    sample_weight: ArrayLike | None = None,
+    comparison: str = ">",
+    tolerance: float = 1e-10,
+    **kwargs,
+) -> OptimizationResult:
+    """Select the prediction rule before passing a search method to each binary fit."""
+    if average == Average.MICRO:
+        if method not in {"micro", "sort_scan", "minimize"}:
+            raise ValueError("Micro averaging requires a shared-cutoff method")
+        solver = optimize_micro_multiclass
+        kwargs["method"] = "auto" if method == "micro" else method
+    else:
+        kwargs["average"] = "weighted" if average == Average.WEIGHTED else "macro"
+        if method == "coord_ascent":
+            if comparison == ">=":
+                raise NotImplementedError("'>' is required for coord_ascent method")
+            solver = optimize_ovr_margin
+        elif method in {"independent", "sort_scan", "minimize"}:
+            solver = optimize_ovr_independent
+            kwargs["method"] = "auto" if method == "independent" else method
+        elif method == "micro":
+            raise ValueError("The multiclass micro method requires average='micro'")
+        else:
             raise ValueError(
-                f"Unknown average: {average}. Use 'macro', 'weighted', or 'micro'"
+                f"Invalid optimization method: '{method}' is not supported for "
+                f"multiclass classification"
             )
+    return solver(
+        y_true,
+        y_score,
+        metric=metric,
+        sample_weight=sample_weight,
+        comparison=comparison,
+        tolerance=tolerance,
+        **kwargs,
+    )
 
 
 __all__ = [

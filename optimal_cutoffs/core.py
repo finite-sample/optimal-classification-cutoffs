@@ -268,7 +268,12 @@ def infer_task_with_explanation(
 
 
 def select_method_with_explanation(
-    task: Task, metric: str, n_samples: int, *, average: Average = Average.AUTO
+    task: Task,
+    metric: str,
+    n_samples: int,
+    *,
+    average: Average = Average.AUTO,
+    comparison: str = ">",
 ) -> tuple[str, list[str]]:
     """Select optimization method with explanation.
 
@@ -277,6 +282,7 @@ def select_method_with_explanation(
         metric: Metric to optimize
         n_samples: Number of samples (may influence method selection)
         average: Requested empirical averaging strategy.
+        comparison: Strict or inclusive threshold comparison.
 
     Returns:
         Selected method name
@@ -306,6 +312,12 @@ def select_method_with_explanation(
                 return "micro", ["Using a shared cutoff for micro averaging"]
             if metric == "f1":
                 notes.append("Using coordinate ascent for coupled multiclass F1")
+                if comparison == ">=":
+                    notes.append(
+                        "Switched from coord_ascent to independent due to "
+                        "comparison='>=' requirement"
+                    )
+                    return "independent", notes
                 return "coord_ascent", notes
             notes.append(f"Using independent per-class optimization for {metric}")
             return "independent", notes
