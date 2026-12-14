@@ -7,15 +7,33 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [3.1.0] - 2026-12-13
+
+### Changed
+
+- Requires Python 3.13+, NumPy 2.1+, SciPy 1.14.1+ and scikit-learn 1.5.2+.
+- The [three-row example](https://finite-sample.github.io/optimal-classification-cutoffs/joint_cutoffs.html)
+  previously reported 0.637124 by scoring classes separately. Its actual
+  single-winner predictions score 0.508919. Joint search checks 48 cutoff
+  combinations here and reaches 0.653780. Expanding frequency weights into
+  identical rows leaves the search budget unchanged.
 - Expected multiclass macro and weighted F-beta now tune cutoffs jointly.
   Small problems use exact enumeration and larger problems use coordinate
   ascent with a bound on possible improvement. Set `method="independent"`
-  to reproduce the previous cutoffs. Expected mode now checks method names
+  for separate class scans with the corrected scoring rules. Expected mode now checks method names
   instead of ignoring them. `sort_scan` selects independent scans.
   See the joint multiclass cutoffs guide.
 
 ### Fixed
 
+- Matrix decisions report mean cost in the original units. Two optimal
+  action costs of 0.8 and 0.4 now report 0.6 instead of -0.6. Predictions
+  are unchanged. Use `score` for the aggregate, `n_classes` for the true
+  classes and `diagnostics["n_actions"]` for the actions. Placeholder
+  thresholds are now empty and the aggregate appears once in `scores`.
+- With scores 0.1, 0.4, 0.6, 0.9 and weights 1, 1, 1, 10, expected F1
+  changes from 0.76 to 0.909953 (twice 9.6 divided by 21.1). Four
+  identical 0.3 scores now all qualify, giving 0.461538.
 - Expected F-beta now scans complete score groups with observation weights and
   evaluates the returned decisions, including ties and the all-positive case.
   Empirical F-beta now puts the recall penalty on false negatives.

@@ -160,35 +160,15 @@ Use threshold optimization when:
 
 1. **Metric optimization**: You need to maximize specific classification metrics (F1, precision, recall)
 2. **Binary decisions**: Converting probabilities to hard classifications for deployment
-3. **Imbalanced classes**: Standard 0.5 threshold is often suboptimal for imbalanced datasets
+3. **Imbalanced classes**: Check which cutoff maximizes your chosen metric on validation data
 4. **Business constraints**: Achieving specific precision/recall trade-offs
 
 Using Both Together
 ~~~~~~~~~~~~~~~~~~~
 
-The recommended workflow combines both techniques:
-
-.. code-block:: python
-
-   from sklearn.calibration import CalibratedClassifierCV
-   from optimal_cutoffs import ThresholdOptimizer
-
-   # Step 1: Train your base classifier
-   base_model = LogisticRegression()
-   base_model.fit(X_train, y_train)
-
-   # Step 2: Calibrate probabilities
-   calibrated_model = CalibratedClassifierCV(base_model, cv=3)
-   calibrated_model.fit(X_train, y_train)
-   y_prob_cal = calibrated_model.predict_proba(X_val)[:, 1]
-
-   # Step 3: Optimize threshold on calibrated probabilities
-   optimizer = ThresholdOptimizer(metric='f1')
-   optimizer.fit(y_val, y_prob_cal)
-
-   # Step 4: Make final predictions
-   y_prob_test = calibrated_model.predict_proba(X_test)[:, 1]
-   y_pred_test = optimizer.predict(y_prob_test)
+Fit the classifier and any calibration mapping without using the final
+test rows. Choose the cutoff on validation scores, then apply that fixed
+rule to test scores. See :doc:`quickstart` and :doc:`api/cv`.
 
 Benefits of this combined approach:
 
@@ -219,15 +199,9 @@ Example diagnostic code::
        y_true, y_prob_calibrated, n_bins=10
    )
 
-When Calibration May Not Be Needed
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-
-Skip calibration if:
-
-1. **Only rankings matter**: Using ROC-AUC or ranking-based evaluation
-2. **Already well-calibrated**: Model probabilities are already reliable (check with diagnostics)
-3. **Computational constraints**: Limited time/resources for the calibration step
-4. **Threshold-only usage**: Only need binary predictions, never probability estimates
+An empirical binary F1 search only needs the ordering and ties of the
+scores. A strictly increasing transformation preserves both. Expected
+counts and Bayes decisions depend on the probability values themselves.
 
 References
 ----------

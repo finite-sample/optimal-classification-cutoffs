@@ -80,7 +80,7 @@ def policy(cost_matrix: NDArray) -> OptimizationResult:
             cost_matrix[i, j] = cost of taking action j when true class is i
 
     Returns:
-        Policy with .predict() method (no .thresholds)
+        Policy with .predict() and empty threshold and score arrays.
 
     Examples:
         >>> costs = [[0, 1, 10], [5, 0, 1], [50, 10, 0]]

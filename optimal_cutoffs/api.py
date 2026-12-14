@@ -49,7 +49,7 @@ def optimize_thresholds(
     Auto-detects problem type and selects appropriate algorithms.
 
     Args:
-        y_true: True labels
+        y_true: True labels, or None for expected or Bayes decisions.
         y_score: Predicted scores/probabilities
             - Binary: 1D array of scores
             - Multiclass: 2D array (n_samples, n_classes)
