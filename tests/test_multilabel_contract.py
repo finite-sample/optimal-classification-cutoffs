@@ -62,7 +62,7 @@ def test_micro_accuracy_agrees_after_replication_and_row_reversal():
 
 
 @pytest.mark.parametrize(
-    "comparison, label, probability", [(">", 1, 0.0), (">=", 0, 1.0)]
+    ("comparison", "label", "probability"), [(">", 1, 0.0), (">=", 0, 1.0)]
 )
 def test_micro_can_include_or_exclude_entire_tied_columns(
     comparison, label, probability
