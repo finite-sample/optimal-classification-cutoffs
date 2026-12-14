@@ -173,3 +173,102 @@ def test_report_distinguishes_rows_and_weights():
     info = result.to_dict()["diagnostics"]
     assert info["positive_weight"] == W @ result.predict(P)
     assert info["total_weight"] == W.sum()
+
+
+def test_matrix_policy_reports_actual_cost_and_utility():
+    from optimal_cutoffs import optimize_decisions
+    from optimal_cutoffs.bayes_core import bayes_optimal_decisions
+
+    p = np.array([[0.8, 0.2], [0.4, 0.6]])
+    costs = np.array([[0, 1, 0.7], [5, 0, 0.7]])
+    # The third action costs 0.7 for either class. The second costs 0.8 or 0.4.
+    result = optimize_decisions(p, costs)
+    np.testing.assert_array_equal(result.predict(p), [2, 1])
+    assert result.score == pytest.approx(0.55)
+    assert result.n_classes == 2
+    assert result.thresholds.size == 0
+    assert result.diagnostics["n_actions"] == 3
+    utility = bayes_optimal_decisions(p, utility_matrix=-costs)
+    assert utility.score == pytest.approx(-0.55)
+    policy = bayes_optimal_decisions(cost_matrix=costs)
+    assert policy.to_dict()["score"] is None
+    np.testing.assert_array_equal(policy.predict(p), [2, 1])
+
+
+@pytest.mark.parametrize("average", ["macro", "weighted", "micro"])
+def test_cross_validation_scores_the_fitted_multiclass_rule(average):
+    from sklearn.metrics import f1_score
+    from sklearn.model_selection import PredefinedSplit
+
+    from optimal_cutoffs import cv
+
+    p = np.array(
+        [
+            [0.8, 0.1, 0.1],
+            [0.45, 0.4, 0.15],
+            [0.1, 0.1, 0.8],
+            [0.55, 0.35, 0.1],
+            [0.1, 0.75, 0.15],
+            [0.15, 0.2, 0.65],
+        ]
+    )
+    y = np.array([0, 1, 2, 0, 1, 2])
+    weights = np.array([1, 1, 1, 3, 1, 1])
+    options = {"mode": "expected", "task": "multiclass", "average": average}
+    fit = optimize_thresholds(y[:3], p[:3], **options)
+    predicted = fit.predict(p[3:])
+    if average == "macro":
+        np.testing.assert_array_equal(predicted, [0, 1, 2])
+    split = PredefinedSplit([-1, -1, -1, 0, 0, 0])
+    _, scores = cv.cross_validate(y, p, cv=split, sample_weight=weights, **options)
+    assert scores[0] == pytest.approx(
+        f1_score(y[3:], predicted, average=average, sample_weight=weights[3:])
+    )
+
+
+def test_expected_helper_accepts_list_labels():
+    from optimal_cutoffs.expected import dinkelbach_expected_fbeta_multilabel
+
+    p = np.array([[0.7, 0.3], [0.4, 0.6]])
+    fit = dinkelbach_expected_fbeta_multilabel(p, average="weighted", y_true=[0, 1])
+    assert np.isfinite(fit.score)
+
+
+@pytest.mark.parametrize("metric", ["precision", "accuracy", "f1"])
+@pytest.mark.parametrize("size", [3, 6])
+def test_independent_multiclass_cv_scores_one_winner(metric, size):
+    from sklearn.metrics import accuracy_score, f1_score, precision_score
+    from sklearn.model_selection import PredefinedSplit
+
+    from optimal_cutoffs import cv
+
+    p = np.tile([[0.7, 0.2, 0.1], [0.1, 0.8, 0.1], [0.1, 0.2, 0.7]], (3, 1))
+    y = np.tile([0, 1, 2], 3)
+    p[-1] = [0.6, 0.3, 0.1]
+    options = {"metric": metric, "comparison": ">="}
+    rule = optimize_thresholds(y[:-size], p[:-size], **options)
+    pred = rule.predict(p[-size:])
+    assert pred.shape == (size,)
+    scorer = {"precision": precision_score, "accuracy": accuracy_score, "f1": f1_score}
+    extra = (
+        {}
+        if metric == "accuracy"
+        else {"average": "macro", "labels": np.arange(3), "zero_division": 0}
+    )
+    expected = scorer[metric](y[-size:], pred, **extra)
+    split = PredefinedSplit([-1] * (9 - size) + [0] * size)
+    _, scores = cv.cross_validate(y, p, cv=split, **options)
+    assert scores[0] == pytest.approx(expected)
+
+
+def test_multilabel_micro_accuracy_scores_all_decisions():
+    from sklearn.model_selection import PredefinedSplit
+
+    from optimal_cutoffs import cv
+
+    p = np.array([[0.2, 0.1], [0.8, 0.9], [0.9, 0.3], [0.8, 0.8]])
+    y = np.array([[0, 0], [1, 1], [1, 0], [0, 1]])
+    opts = {"task": "multilabel", "average": "micro", "metric": "accuracy"}
+    fit = optimize_thresholds(y[:2], p[:2], **opts)
+    _, scores = cv.cross_validate(y, p, cv=PredefinedSplit([-1, -1, 0, 0]), **opts)
+    assert scores[0] == pytest.approx(np.mean(fit.predict(p[2:]) == y[2:]))

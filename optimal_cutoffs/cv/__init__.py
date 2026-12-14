@@ -10,7 +10,15 @@ from typing import TYPE_CHECKING
 import numpy as np
 
 from ..api import optimize_thresholds
-from ..core import OptimizationResult
+from ..core import Average, OptimizationResult, Task
+from ..metrics_core import (
+    METRICS,
+    compute_multiclass_metrics_from_labels,
+    confusion_matrix_from_predictions,
+    get_metric_function,
+    multiclass_metric_ovr,
+    should_maximize_metric,
+)
 
 if TYPE_CHECKING:
     from numpy.typing import ArrayLike
@@ -22,6 +30,29 @@ __all__ = [
     "nested_cross_validate",
     "optimize_thresholds",
 ]
+
+
+def _held_out_score(fit, truth, predicted, metric, weights):
+    """Evaluate predictions against observed labels using the fitted averaging rule."""
+    if fit.task == Task.BINARY:
+        counts = confusion_matrix_from_predictions(truth, predicted, weights)
+        return get_metric_function(metric)(*counts)
+    average = fit.average
+    if average in (Average.AUTO, Average.NONE):
+        average = Average.MACRO
+    if fit.task == Task.MULTICLASS:
+        if truth.ndim == 2:
+            truth = truth.argmax(axis=1)
+        return compute_multiclass_metrics_from_labels(
+            truth, predicted, metric, average.value, weights, fit.n_classes
+        )
+    matrices = [
+        confusion_matrix_from_predictions(y, decision, weights)
+        for y, decision in zip(truth.T, predicted.T, strict=True)
+    ]
+    if average == Average.MICRO:
+        return get_metric_function(metric)(*np.sum(matrices, axis=0))
+    return multiclass_metric_ovr(matrices, metric, average.value)
 
 
 def cross_validate(
@@ -38,7 +69,7 @@ def cross_validate(
     Args:
         y_true: True labels
         y_score: Predicted scores/probabilities
-        metric: Metric to optimize and evaluate. Defaults to "f1".
+        metric: Registered metric to optimize and evaluate. Defaults to "f1".
         cv: Number of cross-validation folds. Defaults to 5.
         random_state: Random seed for reproducibility. Optional.
         **optimize_kwargs: Additional arguments passed to optimize_thresholds()
@@ -46,97 +77,80 @@ def cross_validate(
     Returns:
         Arrays of per-fold thresholds and scores.
 
-    Raises:
-        ValueError: If `metric` is not a registered metric.
-
     Examples:
         >>> thresholds, scores = cross_validate(y_true, y_scores, metric="f1", cv=5)
         >>> print(f"CV Score: {np.mean(scores):.3f} ± {np.std(scores):.3f}")
     """
+    return _evaluate(y_true, y_score, metric, cv, random_state, optimize_kwargs)
+
+
+def _folds(y, p, cv, seed, options):
     from sklearn.model_selection import KFold, StratifiedKFold
 
-    y_true = np.asarray(y_true)
-    y_score = np.asarray(y_score)
+    splitter = cv
+    if isinstance(cv, int):
+        stratified = y.ndim == 1 and len(np.unique(y)) > 1
+        splitter = (StratifiedKFold if stratified else KFold)(
+            n_splits=cv, shuffle=True, random_state=seed
+        )
+    for train, test in splitter.split(p, y):
+        kwargs = options.copy()
+        test_weight = None
+        if kwargs.get("sample_weight") is not None:
+            weights = np.asarray(kwargs["sample_weight"])
+            kwargs["sample_weight"] = weights[train]
+            test_weight = weights[test]
+        yield y[train], p[train], kwargs, y[test], p[test], test_weight
 
-    # Early validation of parameters (in order of priority)
-    from ..metrics_core import METRICS
 
+def _baseline(task, p, comparison):
+    from ..validation import (
+        make_binary_predictor,
+        make_label_predictor,
+        make_multiclass_predictor,
+    )
+
+    if task == Task.BINARY:
+        return 0.5, make_binary_predictor(0.5, comparison)
+    if task == Task.MULTICLASS:
+        cuts = np.zeros(p.shape[1])
+        return cuts, make_multiclass_predictor(cuts, comparison)
+    cuts = np.full(p.shape[1], 0.5)
+    return cuts, make_label_predictor(cuts, comparison)
+
+
+def _select_baseline(y, p, metric, cv, seed, options):
+    differences = []
+    for yt, pt, kwargs, yv, pv, w in _folds(y, p, cv, seed, options):
+        fit = optimize_thresholds(yt, pt, metric=metric, **kwargs)
+        _, baseline = _baseline(fit.task, pt, options.get("comparison", ">"))
+        tuned = _held_out_score(fit, yv, fit.predict(pv), metric, w)
+        fixed = _held_out_score(fit, yv, baseline(pv), metric, w)
+        differences.append(tuned - fixed)
+    direction = 1 if should_maximize_metric(metric) else -1
+    return direction * np.mean(differences) <= 0
+
+
+def _evaluate(y, p, metric, cv, seed, options, inner_cv=None):
     if metric not in METRICS:
         raise ValueError(
-            f"Unknown metric: '{metric}'. Available metrics: {list(METRICS.keys())}"
+            f"Unknown metric: '{metric}'. Available metrics: {list(METRICS)}"
         )
-
-    # Choose splitter: stratify by default for classification when possible
-    if not isinstance(cv, int):
-        # cv is already a sklearn splitter object
-        splitter = cv
-    elif y_true.ndim == 1 and len(np.unique(y_true)) > 1:
-        splitter = StratifiedKFold(n_splits=cv, shuffle=True, random_state=random_state)
-    else:
-        splitter = KFold(n_splits=cv, shuffle=True, random_state=random_state)
-
-    thresholds = []
-    scores = []
-
-    for train_idx, test_idx in splitter.split(y_true, y_true):
-        y_train, y_test = y_true[train_idx], y_true[test_idx]
-        if y_score.ndim == 1:
-            score_train, score_test = y_score[train_idx], y_score[test_idx]
+    thresholds, scores = [], []
+    for yt, pt, kwargs, yv, pv, w in _folds(
+        np.asarray(y), np.asarray(p), cv, seed, options
+    ):
+        fixed = inner_cv is not None and _select_baseline(
+            yt, pt, metric, inner_cv, seed, kwargs
+        )
+        fit = optimize_thresholds(yt, pt, metric=metric, **kwargs)
+        if fixed:
+            cutoff, predict = _baseline(fit.task, pt, kwargs.get("comparison", ">"))
         else:
-            score_train, score_test = y_score[train_idx], y_score[test_idx]
-
-        # Handle sample weights splitting
-        train_kwargs = dict(optimize_kwargs)
-        test_kwargs = dict(optimize_kwargs)
-        if (
-            "sample_weight" in optimize_kwargs
-            and optimize_kwargs["sample_weight"] is not None
-        ):
-            full_weights = np.asarray(optimize_kwargs["sample_weight"])
-            train_kwargs["sample_weight"] = full_weights[train_idx]
-            test_kwargs["sample_weight"] = full_weights[test_idx]
-
-        # Optimize threshold on training set
-        result = optimize_thresholds(
-            y_train, score_train, metric=metric, **train_kwargs
-        )
-        from ..core import Task
-
-        threshold = (
-            result.threshold if result.task == Task.BINARY else result.thresholds
-        )
-
-        # Evaluate the training-fold threshold on the held-out fold. Re-optimising on
-        # the test fold would report that fold's own maximum, which is an optimistically
-        # biased estimate rather than a cross-validated one.
-        comparison = test_kwargs.get("comparison", ">")
-        test_weight = test_kwargs.get("sample_weight")
-        if result.task == Task.BINARY:
-            from ..metrics_core import compute_metric_at_threshold
-
-            score = compute_metric_at_threshold(
-                y_test,
-                score_test,
-                float(threshold),
-                metric=metric,
-                sample_weight=test_weight,
-                comparison=comparison,
-            )
-        else:
-            from ..metrics_core import multiclass_metric_single_label
-
-            score = multiclass_metric_single_label(
-                y_test,
-                score_test,
-                np.asarray(threshold),
-                metric,
-                comparison=comparison,
-                sample_weight=test_weight,
-            )
-
-        thresholds.append(threshold)
-        scores.append(score)
-
+            cutoff = fit.threshold if fit.task == Task.BINARY else fit.thresholds
+            predict = fit.predict
+        thresholds.append(cutoff)
+        scores.append(_held_out_score(fit, yv, predict(pv), metric, w))
     return np.array(thresholds), np.array(scores)
 
 
@@ -150,34 +164,27 @@ def nested_cross_validate(
     random_state: int | None = None,
     **optimize_kwargs,
 ) -> tuple[np.ndarray, np.ndarray]:
-    """Nested cross-validation for unbiased threshold optimization evaluation.
+    """Compare tuning with a fixed rule inside each outer training split.
 
-    Inner CV: Optimizes thresholds
-    Outer CV: Evaluates the optimization procedure
+    Inner folds compare mean held-out scores against 0.5 for binary and
+    multilabel decisions or the highest probability for multiclass. Ties
+    favor the fixed rule. The outer test rows never enter selection. Input
+    scores must already be out of sample for the underlying classifier.
 
     Args:
         y_true: True labels
         y_score: Predicted scores/probabilities
-        metric: Metric to optimize and evaluate. Defaults to "f1".
-        inner_cv: Number of inner CV folds (for threshold optimization). Defaults to 3.
+        metric: Registered metric to optimize and evaluate. Defaults to "f1".
+        inner_cv: Number of folds used to select between tuning and the fixed rule.
         outer_cv: Number of outer CV folds (for evaluation). Defaults to 5.
         random_state: Random seed for reproducibility. Optional.
         **optimize_kwargs: Additional arguments passed to optimize_thresholds()
 
     Returns:
-        Nested CV results with keys:
-        - 'test_scores': array of outer test scores
-        - 'mean_score': mean outer test score
-        - 'std_score': standard deviation of outer test scores
-        - 'thresholds': threshold estimates from each outer fold
+        Arrays of outer-fold cutoffs and held-out scores.
 
     Raises:
-        ValueError: If `inner_cv` or `outer_cv` asks for fewer than one split.
-
-    Examples:
-        >>> # Get unbiased estimate of threshold optimization performance
-        >>> results = nested_cross_validate(y_true, y_scores, metric="f1")
-        >>> print(f"Unbiased CV Score: {results['mean_score']:.3f}")
+        ValueError: If either fold count is less than two.
     """
     # Validate CV parameters
     if inner_cv < 2:
@@ -191,15 +198,6 @@ def nested_cross_validate(
             f"outer_cv={outer_cv}"
         )
 
-    # For now, implement simple nested CV
-    # TODO: Full implementation can be added later if needed
-    thresholds, scores = cross_validate(
-        y_true,
-        y_score,
-        metric=metric,
-        cv=outer_cv,
-        random_state=random_state,
-        **optimize_kwargs,
+    return _evaluate(
+        y_true, y_score, metric, outer_cv, random_state, optimize_kwargs, inner_cv
     )
-
-    return thresholds, scores

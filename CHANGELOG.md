@@ -7,15 +7,58 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [4.0.0] - 2026-12-13
+
+### Changed
+
+- **Breaking change** — empirical independent multiclass fits now predict
+  one class per row. The highest qualifying probability wins, with the
+  highest overall as fallback. Scores evaluate the winners. For separate
+  binary decisions, supply an indicator matrix and `task="multilabel"`.
+  This also affects macro and weighted scans selected by `sort_scan`,
+  `minimize` or `auto`, including precision and inclusive F1 comparisons.
+- Results identify the fitted decision with `rule` separately from `method`.
+  Empirical multiclass scans now forward explicit binary search methods.
+- Nested cross-validation uses inner splits to compare tuning against
+  0.5 for binary and multilabel tasks or the highest probability for
+  multiclass. Ties favor the fixed rule. Use `cross_validate` to evaluate
+  tuning alone as the previous wrapper did.
+- Requires Python 3.13+, NumPy 2.1+, SciPy 1.14.1+ and scikit-learn 1.5.2+.
+- The [three-row example](https://finite-sample.github.io/optimal-classification-cutoffs/joint_cutoffs.html)
+  previously reported 0.637124 by scoring classes separately. Its actual
+  single-winner predictions score 0.508919. Joint search checks 48 cutoff
+  combinations here and reaches 0.653780. Expanding frequency weights into
+  identical rows leaves the search budget unchanged.
 - Expected multiclass macro and weighted F-beta now tune cutoffs jointly.
   Small problems use exact enumeration and larger problems use coordinate
   ascent with a bound on possible improvement. Set `method="independent"`
-  to reproduce the previous cutoffs. Expected mode now checks method names
-  instead of ignoring them. `sort_scan` selects independent scans.
+  for separate class scans with the corrected scoring rules. Expected mode
+  now checks method names instead of ignoring them. `sort_scan` selects independent scans.
   See the joint multiclass cutoffs guide.
 
 ### Fixed
 
+- Empirical multilabel micro accuracy now counts true negatives. On a
+  two-row, two-label example, three correct decisions score 0.75 instead
+  of 0.5. Macro fits forward explicit methods to each label. Unsupported
+  methods raise an error. Micro fits report coordinate ascent and check
+  the all-positive and all-negative decisions even at zero and one.
+  Macro fits reject the micro-only `max_iter` option.
+- Cross-validation now uses the fitted predictor on held-out rows. In a
+  three-class regression case, the old margin rule scored 0.466667 even
+  though the fitted decisions match all three labels and score 1.0.
+  Independent multiclass fits are evaluated on the final winners.
+  Macro F1 now includes all columns, counting a class absent from both
+  labels and predictions as zero. Micro scores use pooled counts.
+  The weighted expected multilabel helper also accepts list labels.
+- Matrix decisions report mean cost in the original units. Two optimal
+  action costs of 0.8 and 0.4 now report 0.6 instead of -0.6. Predictions
+  are unchanged. Use `score` for the aggregate, `n_classes` for the true
+  classes and `diagnostics["n_actions"]` for the actions. Placeholder
+  thresholds are now empty and the aggregate appears once in `scores`.
+- With scores 0.1, 0.4, 0.6, 0.9 and weights 1, 1, 1, 10, expected F1
+  changes from 0.76 to 0.909953 (twice 9.6 divided by 21.1). Four
+  identical 0.3 scores now all qualify, giving 0.461538.
 - Expected F-beta now scans complete score groups with observation weights and
   evaluates the returned decisions, including ties and the all-positive case.
   Empirical F-beta now puts the recall penalty on false negatives.

@@ -49,7 +49,7 @@ def optimize_thresholds(
     Auto-detects problem type and selects appropriate algorithms.
 
     Args:
-        y_true: True labels
+        y_true: True labels, or None for expected or Bayes decisions.
         y_score: Predicted scores/probabilities
             - Binary: 1D array of scores
             - Multiclass: 2D array (n_samples, n_classes)
@@ -61,7 +61,9 @@ def optimize_thresholds(
         method: For expected multiclass macro or support-weighted F-beta,
             "auto" enumerates small cutoff grids and uses coordinate ascent on
             larger ones. "exact" requires enumeration, "coord_ascent" forces
-            local search and "independent" retains one-vs-rest cutoffs.
+            local search and "independent" fits one-vs-rest cutoffs. Multiclass
+            prediction always returns one winner. Check result.rule for the
+            decision rule and result.method for the fitting strategy.
         mode: "empirical" uses labels. "expected" optimizes F-beta from expected
             counts. "bayes" uses a utility or class costs. The latter two assume
             calibrated probabilities. Binary utility also overrides empirical F1.
@@ -377,7 +379,7 @@ def optimize_decisions(
             function.
 
     Returns:
-        Result with .predict() function (no .thresholds)
+        Result with .predict(), mean expected cost and an empty threshold array.
 
     Examples:
         >>> # Cost matrix: rows=true class, cols=predicted class
@@ -447,6 +449,7 @@ def _optimize_multiclass(
             return optimize_ovr_independent(
                 y_true,
                 y_score,
+                method="auto" if method == "independent" else method,
                 metric=metric,
                 average=class_average,
                 sample_weight=sample_weight,
@@ -477,45 +480,16 @@ def _optimize_multilabel(
     **kwargs,
 ) -> OptimizationResult:
     """Route multilabel optimization to appropriate algorithm."""
-    # Empirical mode
-    match (method, average):
-        case ("independent", Average.MACRO):
-            from .multilabel import optimize_macro_multilabel
+    from .multilabel import optimize_multilabel
 
-            return optimize_macro_multilabel(
-                y_true,
-                y_score,
-                metric=metric,
-                sample_weight=sample_weight,
-                comparison=comparison,
-                tolerance=tolerance,
-                **kwargs,
-            )
-
-        case ("coordinate_ascent", Average.MICRO):
-            from .multilabel import optimize_micro_multilabel
-
-            return optimize_micro_multilabel(
-                y_true,
-                y_score,
-                metric=metric,
-                sample_weight=sample_weight,
-                comparison=comparison,
-                tolerance=tolerance,
-                **kwargs,
-            )
-
-        case _:
-            # Fallback to general multilabel router
-            from .multilabel import optimize_multilabel
-
-            return optimize_multilabel(
-                y_true,
-                y_score,
-                metric=metric,
-                average=average.value,
-                sample_weight=sample_weight,
-                comparison=comparison,
-                tolerance=tolerance,
-                **kwargs,
-            )
+    return optimize_multilabel(
+        y_true,
+        y_score,
+        metric=metric,
+        average=average.value,
+        method=method,
+        sample_weight=sample_weight,
+        comparison=comparison,
+        tolerance=tolerance,
+        **kwargs,
+    )

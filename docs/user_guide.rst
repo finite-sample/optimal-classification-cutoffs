@@ -1,332 +1,102 @@
-User Guide
-==========
+How to choose a decision rule
+=============================
 
-This comprehensive guide covers all aspects of using optimal-classification-cutoffs effectively.
+The package starts with scores from a trained classifier. It does not train
+the classifier. Choose a rule according to the information you can supply.
 
-Understanding Classification Thresholds
-----------------------------------------
+* **Labels and scores** — use ``optimize_thresholds(y, p)``. The default
+  empirical mode measures F1 against the supplied labels. Try
+  ``metric="precision"``, ``"recall"`` or ``"accuracy"`` for other objectives.
+* **Calibrated probabilities** — use
+  ``optimize_thresholds(None, p, mode="expected")`` for F-beta from
+  expected counts. For example, ten observations scored at 0.2 contribute
+  two expected positives. Calibration means about two in ten such cases
+  really are positive.
+* **Known payoffs** — use ``mode="bayes"`` with a binary utility mapping
+  or class-specific false positive and false negative costs. A binary
+  utility mapping takes precedence even when mode defaults to empirical.
+* **A cost for each outcome and action** — use
+  ``optimize_decisions(p, cost_matrix)``. This chooses the action with
+  the lowest probability-weighted cost. See :doc:`advanced`.
 
-Most machine learning classifiers output probabilities or scores that need to be converted to discrete predictions. The default threshold of 0.5 is often suboptimal, especially for:
+Tasks and averages
+------------------
 
-* **Imbalanced datasets**: When one class is much more frequent than others
-* **Cost-sensitive applications**: When different types of errors have different consequences
-* **Specific metric optimization**: When you need to maximize F1, precision, recall, or other metrics
+Use a vector of positive-class scores for binary classification. For a
+matrix, columns represent classes or labels. Use ``task="multiclass"``
+for mutually exclusive true classes and ``task="multilabel"`` when several
+labels can apply. Multiclass prediction returns one class index per row.
+Multilabel prediction returns a binary matrix, even when each row of the
+training labels happens to contain just one positive.
+Specify the task if row sums could make automatic detection ambiguous.
 
-Why Standard Methods Fail
---------------------------
+Macro averaging gives each class equal weight. Weighted averaging uses
+class support. Micro averaging pools counts before calculating the score.
+A row weight changes that observation's contribution to counts, independently
+of which average you choose.
 
-Classification metrics like F1 score, accuracy, precision, and recall are **piecewise-constant functions** with respect to the decision threshold. This creates challenges for traditional optimization:
+.. code-block:: python
 
-.. image:: piecewise_f1_demo.png
-   :alt: F1 Score Piecewise Behavior
-   :align: center
+   import numpy as np
+   from optimal_cutoffs import optimize_thresholds
 
-Standard optimization methods assume smooth, differentiable functions, but classification metrics:
+   p = np.array([0.1, 0.4, 0.6, 0.9])
+   fit = optimize_thresholds(None, p, mode="expected",
+                             sample_weight=np.array([1, 1, 1, 10]))
+   print(fit.predict(p))          # [0 0 1 1]
+   print(round(fit.score, 6))     # 0.909953
 
-* Have zero gradients almost everywhere
-* Only change values at specific threshold points
-* Can trap gradient-based optimizers in suboptimal regions
+This rule assigns 11 units of weight to positives. Their expected true
+positive count is 9.6 and total expected positives are 10.1. F1 is
+``2 * 9.6 / (11 + 10.1)``. See :doc:`joint_cutoffs` for competition between classes.
 
-Binary Classification
+Search and prediction
 ---------------------
 
-Basic Usage
-~~~~~~~~~~~
-
-.. code-block:: python
-
-   from optimal_cutoffs import optimize_thresholds
-   import numpy as np
-
-   # Your classification results
-   y_true = np.array([0, 0, 1, 1, 0, 1, 1, 0])
-   y_prob = np.array([0.1, 0.4, 0.35, 0.8, 0.2, 0.9, 0.7, 0.3])
-
-   # Find optimal threshold
-   result = optimize_thresholds(y_true, y_prob, metric='f1')
-   print(f"Optimal threshold: {result.threshold:.3f}")
-   print(f"Expected F1: {result.scores[0]:.3f}")
-
-   # Make predictions
-   predictions = result.predict(y_prob)
-
-Supported Metrics
-~~~~~~~~~~~~~~~~~
-
-Built-in metrics include:
-
-* ``'f1'``: F1 score (harmonic mean of precision and recall)
-* ``'accuracy'``: Classification accuracy
-* ``'precision'``: Positive predictive value
-* ``'recall'``: Sensitivity, true positive rate
-
-.. code-block:: python
-
-   # Compare thresholds for different metrics
-   metrics = ['f1', 'accuracy', 'precision', 'recall']
-   for metric in metrics:
-       result = optimize_thresholds(y_true, y_prob, metric=metric)
-       print(f"{metric}: {result.thresholds[0]:.3f}")
-
-Optimization Methods
-~~~~~~~~~~~~~~~~~~~~
-
-The library provides several optimization strategies:
-
-**Auto Selection (Recommended)**
-
-.. code-block:: python
-
-   result = optimize_thresholds(y_true, y_prob, metric='f1', method='auto')
-
-The ``auto`` method intelligently selects the best algorithm based on the metric properties and data size.
-
-**Sort-Scan Algorithm**
-
-.. code-block:: python
-
-   result = optimize_thresholds(y_true, y_prob, metric='f1', method='sort_scan')
-
-O(n log n) exact optimization for piecewise metrics. Fastest for large datasets.
-
-**Minimize Algorithm**
-
-.. code-block:: python
-
-   result = optimize_thresholds(y_true, y_prob, metric='f1', method='minimize')
-
-Uses scipy optimization with enhanced fallbacks for robustness.
-
-
-Comparison Operators
-~~~~~~~~~~~~~~~~~~~~
-
-Control how threshold comparisons are handled:
-
-.. code-block:: python
-
-   # Exclusive comparison: prediction = 1 if prob > threshold
-   result = optimize_thresholds(y_true, y_prob, metric='f1', comparison='>')
-
-   # Inclusive comparison: prediction = 1 if prob >= threshold
-   result = optimize_thresholds(y_true, y_prob, metric='f1', comparison='>=')
-
-This is important when many probability values are tied or at exact threshold boundaries.
-
-Sample Weights
-~~~~~~~~~~~~~~
-
-Handle imbalanced datasets or assign different importance to samples:
-
-.. code-block:: python
-
-   # Create sample weights (e.g., inverse frequency weighting)
-   sample_weights = np.array([2.0, 2.0, 0.5, 0.5, 2.0, 0.5, 0.5, 2.0])
-
-   result = optimize_thresholds(
-       y_true, y_prob, metric='f1',
-       sample_weight=sample_weights
-   )
-
-Multiclass Classification
--------------------------
-
-The library automatically detects multiclass problems and uses One-vs-Rest strategy:
-
-.. code-block:: python
-
-   # 3-class example
-   y_true = np.array([0, 1, 2, 0, 1, 2, 0, 1])
-   y_prob = np.array([
-       [0.8, 0.1, 0.1],  # Strongly class 0
-       [0.2, 0.7, 0.1],  # Strongly class 1
-       [0.1, 0.2, 0.7],  # Strongly class 2
-       [0.6, 0.3, 0.1],  # Moderately class 0
-       [0.1, 0.8, 0.1],  # Strongly class 1
-       [0.1, 0.1, 0.8],  # Strongly class 2
-       [0.5, 0.4, 0.1],  # Weakly class 0
-       [0.3, 0.6, 0.1],  # Moderately class 1
-   ])
-
-   # Returns array of per-class thresholds
-   result = optimize_thresholds(y_true, y_prob, metric='f1')
-   print(f"Class thresholds: {result.thresholds}")
-
-Multiclass Averaging
-~~~~~~~~~~~~~~~~~~~~
-
-Control how metrics are aggregated across classes:
-
-.. code-block:: python
-
-   # Macro averaging: equal weight to all classes
-   result = optimize_thresholds(y_true, y_prob, metric='f1', average='macro')
-
-   # Weighted averaging: weight by class frequency
-   result = optimize_thresholds(y_true, y_prob, metric='f1', average='weighted')
-
-Making Predictions
-~~~~~~~~~~~~~~~~~~
-
-Convert multiclass probabilities to predictions using optimized thresholds:
-
-.. code-block:: python
-
-   from optimal_cutoffs import ThresholdOptimizer
-
-   # Fit optimizer
-   optimizer = ThresholdOptimizer(metric='f1')
-   optimizer.fit(y_true, y_prob)
-
-   # Make predictions on new data
-   y_pred = optimizer.predict(y_prob_new)
-
-Cost-Sensitive Optimization
----------------------------
-
-For applications where different errors have different costs or benefits:
-
-Basic Cost Specification
-~~~~~~~~~~~~~~~~~~~~~~~~
-
-.. code-block:: python
-
-   # False negatives cost 5x more than false positives
-   result = optimize_thresholds(
-       y_true, y_prob,
-       utility={"fp": -1.0, "fn": -5.0}
-   )
-
-Complete Utility Matrix
-~~~~~~~~~~~~~~~~~~~~~~~
-
-.. code-block:: python
-
-   # Specify utilities for all outcomes
-   result = optimize_thresholds(
-       y_true, y_prob,
-       utility={
-           "tp": 10.0,   # Benefit for correct positive prediction
-           "tn": 1.0,    # Benefit for correct negative prediction
-           "fp": -2.0,   # Cost for false positive
-           "fn": -50.0   # Cost for false negative
-       }
-   )
-
-Bayes-Optimal Thresholds
-~~~~~~~~~~~~~~~~~~~~~~~~
-
-For calibrated probabilities, calculate theoretical optimum without training data:
-
-.. code-block:: python
-
-   # Bayes-optimal threshold (no training labels needed)
-   result = optimize_thresholds(
-       None, y_prob,  # None for true labels
-       utility={"fp": -1.0, "fn": -5.0},
-       mode="bayes"
-   )
-
-Cross-Validation
-----------------
-
-Robust threshold estimation using cross-validation:
-
-.. code-block:: python
-
-   from optimal_cutoffs.cv import cross_validate
-
-   # 5-fold cross-validation
-   cv_results = cross_validate(
-       y_true, y_prob,
-       metric='f1',
-       cv=5,
-       method='auto'
-   )
-   thresholds = cv_results['thresholds']
-   scores = cv_results['scores']
-
-   print(f"CV thresholds: {thresholds}")
-   print(f"CV scores: {scores}")
-   print(f"Mean threshold: {np.mean(thresholds):.3f}")
-
-Custom Metrics
---------------
-
-Register your own metrics for optimization:
-
-.. code-block:: python
-
-   from optimal_cutoffs.metrics import register_metric
-
-   def custom_metric(tp, tn, fp, fn):
-       """Custom metric: weighted combination of precision and recall."""
-       precision = tp / (tp + fp) if tp + fp > 0 else 0.0
-       recall = tp / (tp + fn) if tp + fn > 0 else 0.0
-       return 0.7 * precision + 0.3 * recall
-
-   # Register the metric
-   register_metric('custom', custom_metric)
-
-   # Use it for optimization
-   result = optimize_thresholds(y_true, y_prob, metric='custom')
-
-Performance Considerations
----------------------------
-
-Method Selection Guidelines
-~~~~~~~~~~~~~~~~~~~~~~~~~~~
-
-* **Small datasets (< 1,000 samples)**: Use ``method='minimize'``
-* **Large datasets**: Use ``method='auto'`` or ``method='sort_scan'``
-* **High precision needs**: Use ``method='sort_scan'`` for exact results
-* **Speed critical**: Use ``method='sort_scan'`` for piecewise metrics
-
-Memory Usage
-~~~~~~~~~~~~
-
-For very large datasets:
-
-.. code-block:: python
-
-   # Process in chunks for memory efficiency
-   chunk_size = 10000
-   thresholds = []
-
-   for i in range(0, len(y_true), chunk_size):
-       chunk_true = y_true[i:i+chunk_size]
-       chunk_prob = y_prob[i:i+chunk_size]
-
-       result = optimize_thresholds(
-           chunk_true, chunk_prob,
-           metric='f1', method='sort_scan'
-       )
-       threshold = result.thresholds[0]
-       thresholds.append(threshold)
-
-   # Combine results (example: take median)
-   final_threshold = np.median(thresholds)
-
-Best Practices
---------------
-
-Data Quality
-~~~~~~~~~~~~
-
-1. **Ensure probability calibration**: Use Platt scaling or isotonic regression if needed
-2. **Handle class imbalance**: Use sample weights or stratified sampling
-3. **Validate on held-out data**: Always test thresholds on independent data
-
-Threshold Selection
-~~~~~~~~~~~~~~~~~~~
-
-1. **Consider multiple metrics**: Optimize for the metric that matters for your application
-2. **Use cross-validation**: Get robust threshold estimates with uncertainty quantification
-3. **Account for costs**: Use utility-based optimization when error costs are known
-
-Integration
-~~~~~~~~~~~
-
-1. **Use ThresholdOptimizer**: For scikit-learn compatibility and clean APIs
-2. **Save thresholds**: Store optimized thresholds with your trained models
-3. **Monitor performance**: Track threshold effectiveness in production
+``fit.method`` tells you how the package chose the cutoffs. ``fit.rule``
+tells you how those cutoffs turn new scores into decisions. For example,
+coordinate ascent adjusts one cutoff at a time. In empirical multiclass F1
+the class with the largest margin wins. In expected multiclass F1 the
+highest qualifying probability wins. These rules can disagree.
+
+Suppose probabilities are 0.55, 0.35 and 0.10 and cutoffs are 0.45, 0
+and 0. The first class has the highest eligible probability, but the
+second class has the largest margin (0.35 versus 0.10).
+
+* ``binary_threshold`` and ``per_label`` compare scores with their cutoffs.
+* ``highest_eligible`` selects the largest qualifying probability, falling
+  back to the largest overall. Empirical independent scans use this rule too.
+* ``largest_margin`` maximizes probability minus cutoff.
+* ``minimum_expected_cost`` selects the least costly action given all
+  probabilities and the action costs.
+
+What the result records
+-----------------------
+
+Use ``fit.predict(new_scores)`` so comparison, tie handling and class order
+stay consistent. For a binary cutoff inspect ``fit.threshold``. For several
+cutoffs inspect ``fit.thresholds``. A decision matrix has no cutoffs.
+
+``fit.score`` summarizes the objective. ``fit.scores`` contains the
+component scores when available. Check ``fit.metric``, ``fit.method``,
+``fit.notes`` and ``fit.warnings`` before interpreting the number.
+``fit.diagnostics`` varies by method. For a policy created without data
+the exported score is null. The exported dictionary cannot predict.
+
+How a call moves through the package
+------------------------------------
+
+#. ``api.py`` checks the request and routes it by mode and task.
+   ``core.py`` defines the task and averaging choices and the common result.
+#. Empirical calls use ``binary.py``, ``multiclass.py`` or ``multilabel.py``.
+   ``piecewise.py`` handles sorted binary splits. ``expected.py`` computes
+   expected counts and delegates joint multiclass search to ``joint.py``.
+   ``bayes_core.py`` handles utilities and costs.
+#. ``validation.py`` contains shared comparison and class selection rules.
+   The selected method returns an ``OptimizationResult`` with its prediction
+   function attached.
+
+The public namespaces are :doc:`metrics <api/metrics>` for scoring and
+registration, :doc:`cv <api/cv>` for evaluating cutoffs, ``bayes`` for
+cost policies and ``algorithms`` for direct access to individual solvers.
+Start with the two top-level functions in :doc:`quickstart`.

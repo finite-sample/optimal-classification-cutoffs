@@ -266,12 +266,8 @@ class TestMulticlassOptimizationAveraging:
             assert len(result_micro.thresholds) == 3
             # Note: With coordinate ascent optimization, thresholds can be outside [0,1]
             # This is mathematically correct for margin-based decision rules
-            assert all(np.isfinite(t) for t in result_macro.thresholds), (
-                "Thresholds should be finite"
-            )
-            assert all(np.isfinite(t) for t in result_micro.thresholds), (
-                "Thresholds should be finite"
-            )
+            assert all(np.isfinite(t) for t in result_macro.thresholds)
+            assert all(np.isfinite(t) for t in result_micro.thresholds)
 
     def test_macro_none_weighted_equivalent(self):
         """Macro, none, and weighted give same results when classes balanced."""
@@ -333,9 +329,7 @@ class TestMulticlassOptimizationAveraging:
         assert len(result.thresholds) == 3
         # Note: With coordinate ascent optimization, thresholds can be outside [0,1]
         # This is mathematically correct for margin-based decision rules
-        assert all(np.isfinite(t) for t in result.thresholds), (
-            "Thresholds should be finite"
-        )
+        assert all(np.isfinite(t) for t in result.thresholds)
 
     def test_different_averaging_strategies_documented(self):
         """Test that all averaging strategies are properly documented and work."""
@@ -354,9 +348,7 @@ class TestMulticlassOptimizationAveraging:
             assert len(result.thresholds) == 3
             # Note: With coordinate ascent optimization, thresholds can be outside [0,1]
         # This is mathematically correct for margin-based decision rules
-        assert all(np.isfinite(t) for t in result.thresholds), (
-            "Thresholds should be finite"
-        )
+        assert all(np.isfinite(t) for t in result.thresholds)
 
     def test_backward_compatibility(self):
         """Test that default behavior is unchanged."""
@@ -408,9 +400,7 @@ class TestPerformanceImprovements:
         assert len(result.thresholds) == 3
         # Note: With coordinate ascent optimization, thresholds can be outside [0,1]
         # This is mathematically correct for margin-based decision rules
-        assert all(np.isfinite(t) for t in result.thresholds), (
-            "Thresholds should be finite"
-        )
+        assert all(np.isfinite(t) for t in result.thresholds)
 
     def test_large_dataset_performance(self):
         """Test performance improvements on larger datasets."""
@@ -432,9 +422,7 @@ class TestPerformanceImprovements:
         assert len(result.thresholds) == n_classes
         # Note: With coordinate ascent optimization, thresholds can be outside [0,1]
         # This is mathematically correct for margin-based decision rules
-        assert all(np.isfinite(t) for t in result.thresholds), (
-            "Thresholds should be finite"
-        )
+        assert all(np.isfinite(t) for t in result.thresholds)
 
 
 if __name__ == "__main__":
@@ -472,8 +460,9 @@ def test_independent_scores_use_weighted_class_support(method):
         labels, probabilities, average="weighted", method=method, sample_weight=weights
     )
     expected = f1_score(
-        np.eye(3)[labels],
+        labels,
         fit.predict(probabilities),
+        labels=np.arange(3),
         average="weighted",
         sample_weight=weights,
     )

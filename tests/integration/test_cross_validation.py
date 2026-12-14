@@ -113,9 +113,7 @@ class TestBasicCrossValidation:
 
         # Scores should be reasonable for structured data
         mean_score = np.mean(scores)
-        assert mean_score > 0.3, (
-            f"Mean F1 score {mean_score:.3f} too low for structured data"
-        )
+        assert mean_score > 0.3, f"Low mean F1 {mean_score:.3f}"
 
         # Thresholds should be reasonable
         for threshold in thresholds:
@@ -279,18 +277,17 @@ class TestPerformanceImprovement:
         assert early_time < 0.1, f"Early validation took {early_time:.3f}s, too slow"
 
 
-class TestThresholdAveraging:
-    """Test threshold averaging behavior for statistical soundness."""
+class TestThresholdSelection:
+    """Test selection on simulated scores."""
 
-    def test_nested_cv_uses_threshold_averaging(self):
-        """Test that nested CV averages thresholds rather than selecting best."""
+    def test_nested_cv_selects_interior_cutoffs_on_this_sample(self):
+        """The selected thresholds lie inside the score range in this example."""
         y_true, y_prob = _generate_cv_data(80, random_state=42)
 
         thresholds, _scores = nested_cross_validate(
             y_true, y_prob, outer_cv=3, inner_cv=3, random_state=42
         )
 
-        # Each threshold should be a reasonable average, not an extreme value
         for threshold in thresholds:
             if isinstance(threshold, np.ndarray):
                 threshold = float(threshold[0]) if threshold.size == 1 else threshold
@@ -492,7 +489,7 @@ class TestCrossValidationErrorHandling:
         y_true = np.array([0, 1, 0])
         y_prob = np.array([0.1, 0.9])  # Wrong length
 
-        with pytest.raises(ValueError, match="n_splits"):
+        with pytest.raises(ValueError, match="inconsistent numbers of samples"):
             cross_validate(y_true, y_prob, cv=3)
 
 

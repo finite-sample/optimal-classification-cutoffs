@@ -1167,7 +1167,7 @@ wheels = [
 
 [[package]]
 name = "optimal-classification-cutoffs"
-version = "3.0.2"
+version = "4.0.0"
 source = { editable = "." }
 dependencies = [
     { name = "numpy" },

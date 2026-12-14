@@ -282,7 +282,7 @@ def dinkelbach_expected_fbeta_multilabel(
         beta=beta,
         sample_weight=sample_weight,
         comparison=comparison,
-        y_true=y_true,
+        y_true=None if y_true is None else np.asarray(y_true),
     )
 
 
@@ -299,8 +299,8 @@ def expected_fbeta(
 ) -> OptimizationResult:
     """Optimize expected counts per label or pooled across all labels."""
     from .validation import (
-        apply_threshold,
         get_sample_weights,
+        make_label_predictor,
         make_multiclass_predictor,
     )
 
@@ -375,15 +375,12 @@ def expected_fbeta(
                 method,
             )
 
-    def predict_labels(probs):
-        return apply_threshold(probs, thresholds, comparison)
-
     if task == Task.MULTICLASS:
         predict = make_multiclass_predictor(thresholds, comparison)
         chosen = predict(p)[:, None] == np.arange(k)
         notes.append("Scores use final single-class predictions.")
     else:
-        predict = predict_labels
+        predict = make_label_predictor(thresholds, comparison)
         chosen = predict(p)
 
     # Single-class assignment can change the optimized binary decisions.
@@ -396,7 +393,7 @@ def expected_fbeta(
     else:
         scores = fbeta_from_counts(tp, predicted, actual, beta)
         if average == Average.WEIGHTED:
-            scores = np.array([np.average(scores, weights=support)])
+            scores = np.array([np.average(scores, weights=support)], dtype=np.float64)
     if diagnostics is not None:
         # Report gaps in the same floating-point arithmetic as the public score.
         score = float(np.mean(scores))

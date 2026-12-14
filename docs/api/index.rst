@@ -9,7 +9,7 @@ Overview
 The main entry points are:
 
 * :func:`~optimal_cutoffs.api.optimize_thresholds` - Core optimization function for binary and multiclass problems
-* :func:`~optimal_cutoffs.cv.cross_validate` - Cross-validation utilities
+* :func:`~optimal_cutoffs.api.optimize_decisions` - Choose actions by expected cost
 
 Core Functions
 --------------

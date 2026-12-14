@@ -19,7 +19,7 @@ def ovr_independent(
 ) -> OptimizationResult:
     """Independent per-class optimization (One-vs-Rest).
 
-    Can predict 0, 1, or multiple classes per sample.
+    Predicts one winner per row after fitting the cutoffs independently.
     Moved from optimize_ovr_independent().
     """
     from ..multiclass import optimize_ovr_independent
