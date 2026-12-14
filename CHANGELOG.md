@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [4.0.1] - 2026-12-14
+
 ### Fixed
 
 - Binary searches respect lower-is-better registered metrics. SciPy fallback
@@ -18,6 +20,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - F1 and expected F-beta avoid doubling large positive counts. Bayes decisions
   handle extreme cost units and exclude correct decisions before summing
   error costs so a dominant cost cannot erase the remaining errors.
+  Rescale weights if their total exceeds the finite float64 range. Such
+  inputs now raise a validation error.
 
 ## [4.0.0] - 2026-12-13
 
