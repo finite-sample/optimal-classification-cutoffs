@@ -282,7 +282,7 @@ def dinkelbach_expected_fbeta_multilabel(
         beta=beta,
         sample_weight=sample_weight,
         comparison=comparison,
-        y_true=y_true,
+        y_true=None if y_true is None else np.asarray(y_true),
     )
 
 
@@ -396,7 +396,7 @@ def expected_fbeta(
     else:
         scores = fbeta_from_counts(tp, predicted, actual, beta)
         if average == Average.WEIGHTED:
-            scores = np.array([np.average(scores, weights=support)])
+            scores = np.array([np.average(scores, weights=support)], dtype=np.float64)
     if diagnostics is not None:
         # Report gaps in the same floating-point arithmetic as the public score.
         score = float(np.mean(scores))

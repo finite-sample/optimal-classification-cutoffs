@@ -576,7 +576,7 @@ def bayes_thresholds_from_costs(
         costs = (
             (1 - chosen_p) * fp_abs[choices] + p @ fn_abs - chosen_p * fn_abs[choices]
         )
-        scores = np.array([np.average(costs, weights=weights)])
+        scores = np.array([np.average(costs, weights=weights)], dtype=np.float64)
     elif sample_weight is not None:
         raise ValueError("Expected cost requires probabilities when weights are given")
     else:

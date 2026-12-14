@@ -27,6 +27,11 @@ The classifier itself is never refitted by this function.
    cuts, scores = cv.cross_validate(y, p, cv=2, random_state=42)
    print(cuts, scores)
 
+Each held-out score compares the fitted predictions with actual labels,
+even if the training objective uses expected counts. The function named
+``nested_cross_validate`` currently performs only the outer splits. Do
+not use it to estimate the effect of a separate inner model search.
+
 The training portions can overlap across folds. Their cutoffs are dependent,
 so a standard error that assumes independent draws can mislead. Refit on
 all validation rows after choosing the procedure. Use separate test rows to

@@ -193,3 +193,42 @@ def test_matrix_policy_reports_actual_cost_and_utility():
     policy = bayes_optimal_decisions(cost_matrix=costs)
     assert policy.to_dict()["score"] is None
     np.testing.assert_array_equal(policy.predict(p), [2, 1])
+
+
+@pytest.mark.parametrize("average", ["macro", "weighted", "micro"])
+def test_cross_validation_scores_the_fitted_multiclass_rule(average):
+    from sklearn.metrics import f1_score
+    from sklearn.model_selection import PredefinedSplit
+
+    from optimal_cutoffs import cv
+
+    p = np.array(
+        [
+            [0.8, 0.1, 0.1],
+            [0.45, 0.4, 0.15],
+            [0.1, 0.1, 0.8],
+            [0.55, 0.35, 0.1],
+            [0.1, 0.75, 0.15],
+            [0.15, 0.2, 0.65],
+        ]
+    )
+    y = np.array([0, 1, 2, 0, 1, 2])
+    weights = np.array([1, 1, 1, 3, 1, 1])
+    options = {"mode": "expected", "task": "multiclass", "average": average}
+    fit = optimize_thresholds(y[:3], p[:3], **options)
+    predicted = fit.predict(p[3:])
+    if average == "macro":
+        np.testing.assert_array_equal(predicted, [0, 1, 2])
+    split = PredefinedSplit([-1, -1, -1, 0, 0, 0])
+    _, scores = cv.cross_validate(y, p, cv=split, sample_weight=weights, **options)
+    assert scores[0] == pytest.approx(
+        f1_score(y[3:], predicted, average=average, sample_weight=weights[3:])
+    )
+
+
+def test_expected_helper_accepts_list_labels():
+    from optimal_cutoffs.expected import dinkelbach_expected_fbeta_multilabel
+
+    p = np.array([[0.7, 0.3], [0.4, 0.6]])
+    fit = dinkelbach_expected_fbeta_multilabel(p, average="weighted", y_true=[0, 1])
+    assert np.isfinite(fit.score)

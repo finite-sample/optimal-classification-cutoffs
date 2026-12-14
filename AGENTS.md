@@ -3,8 +3,7 @@
 This file provides guidance to coding agents working in this repository.
 
 ## Version Information
-- **Current Version**: 2.0.1
-- **Python Support**: 3.12, 3.13, 3.14
+Read the package version and supported Python versions from `pyproject.toml`.
 
 ## Development Commands
 
