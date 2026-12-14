@@ -145,7 +145,7 @@ def optimize_ovr_margin(
         sample_weight: Sample weights. Shape: (n_samples,). Optional.
         comparison: Comparison operator (only ">" supported for margin rule). Defaults
             to ">".
-        tolerance: Convergence tolerance. Defaults to 1e-12.
+        tolerance: Convergence tolerance. Defaults to 1e-10.
 
     Returns:
         Result with per-class thresholds optimized via coordinate ascent
