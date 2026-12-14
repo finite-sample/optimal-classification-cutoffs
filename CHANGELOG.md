@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Fitted result fields, thresholds, scores and diagnostics are read-only.
+  Use `fit.thresholds.copy()` or `fit.to_dict()` for editable values.
+  The notes and warnings lists still accept annotations.
 - Empirical multiclass fitting now accepts the same one-hot indicator
   matrices as cross-validation, with one positive per row.
 - Direct multiclass and multilabel algorithms report their method and

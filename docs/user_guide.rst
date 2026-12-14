@@ -92,6 +92,13 @@ component scores when available. Check ``fit.metric``, ``fit.method``,
 ``fit.diagnostics`` varies by method. For a policy created without data
 the exported score is null. The exported dictionary cannot predict.
 
+The fitted fields, cutoff values, scores and diagnostic entries are
+read-only. Previously, changing a cutoff in place could change predictions
+without updating the reported score. Use ``fit.thresholds.copy()`` for a
+writable array or ``fit.to_dict()`` for an editable report. Editing either
+leaves the fitted rule unchanged. You can still append text to ``fit.notes``
+and ``fit.warnings``.
+
 How a call moves through the package
 ------------------------------------
 

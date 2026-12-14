@@ -1,5 +1,7 @@
 """Keep fitting and evaluation consistent across the public entry points."""
 
+from dataclasses import FrozenInstanceError
+
 import numpy as np
 import pytest
 
@@ -40,6 +42,34 @@ def test_direct_algorithms_identify_fit(algorithm, method, average, labels):
     assert fit.rule == reference.rule
     assert fit.score == pytest.approx(reference.score)
     np.testing.assert_array_equal(fit.predict(P), reference.predict(P))
+
+
+@pytest.mark.parametrize(
+    ("fit", "p"),
+    [
+        (optimize_thresholds([0, 1], [0.1, 0.9]), np.array([0.1, 0.9])),
+        (optimize_thresholds(Y, P), P),
+        (optimize_thresholds(None, P, mode="expected"), P),
+        (optimize_thresholds(np.eye(3), P, task="multilabel"), P),
+        (optimize_decisions(P, 1 - np.eye(3)), P),
+    ],
+)
+def test_fitted_state_is_protected(fit, p):
+    before = fit.predict(p)
+    for field in (fit.thresholds, fit.scores):
+        with pytest.raises(ValueError, match="read-only"):
+            field[:] = 1
+        with pytest.raises(ValueError, match="WRITEABLE"):
+            field.setflags(write=True)
+    with pytest.raises(FrozenInstanceError):
+        fit.method = "other"
+    if fit.diagnostics:
+        with pytest.raises(TypeError, match="assignment"):
+            fit.diagnostics["changed"] = True
+    exported = fit.to_dict()
+    exported["scores"].clear()
+    assert fit.scores.size > 0
+    np.testing.assert_array_equal(fit.predict(p), before)
 
 
 def test_multiclass_indicator_fits_use_same_labels_as_cv():
