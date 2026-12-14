@@ -143,9 +143,6 @@ def optimize_micro_multilabel(
     Returns:
         Result with per-label thresholds optimized for micro averaging
 
-    Raises:
-        ValueError: If labels or probabilities are not 2D or their shapes disagree.
-
     Examples:
         >>> result = optimize_micro_multilabel(y_true, y_score, metric="f1")
         >>> # Thresholds are coupled - changing one affects global metric

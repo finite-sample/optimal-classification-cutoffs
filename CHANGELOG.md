@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Binary searches respect lower-is-better registered metrics. SciPy fallback
+  uses the same tie-aware scan as direct fitting. Zero-weight rows no longer
+  determine the endpoints used to choose an empirical binary scan cutoff.
+- Cross-validation resolves the task once and checks labels before splitting.
+  Fractional labels, invalid indicator values, malformed binary predictions
+  and invalid decision matrices or probability rows now raise errors.
+- F1 and expected F-beta avoid doubling large positive counts. Bayes decisions
+  handle extreme cost units and exclude correct decisions before summing
+  error costs so a dominant cost cannot erase the remaining errors.
+
 ## [4.0.0] - 2026-12-13
 
 ### Changed

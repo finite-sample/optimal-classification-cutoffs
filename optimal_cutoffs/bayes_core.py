@@ -143,7 +143,7 @@ class BayesOptimal:
         _A, B, D = self._binary_params()
 
         # Only valid for D > 0; for D <= 0 callers must use the margin-based decision.
-        if D <= 1e-12:
+        if D <= 0:
             raise ValueError(
                 "compute_threshold is only valid when (tp-fn)+(tn-fp) > 0. "
                 "Use margin-based decision for D <= 0."
@@ -165,6 +165,10 @@ class BayesOptimal:
             tn, fn = float(self.utility[0, 0]), float(self.utility[0, 1])
             fp, tp = float(self.utility[1, 0]), float(self.utility[1, 1])
 
+        # A common change of units preserves the cutoff and the sign of the margin.
+        scale = max(abs(tp), abs(tn), abs(fp), abs(fn))
+        if scale > np.finfo(float).max / 4 or 0 < scale < np.finfo(float).tiny:
+            tp, tn, fp, fn = (v / scale for v in (tp, tn, fp, fn))
         A = tp - fn  # Benefit of TP over FN
         B = tn - fp  # Benefit of TN over FP
         D = A + B  # Total utility difference
@@ -184,7 +188,7 @@ class BayesOptimal:
         p = self._extract_binary_p(probs)
         _, B, D = self._binary_params()
 
-        if abs(D) < 1e-12:  # D ≈ 0: decision is probability-independent
+        if D == 0:
             # Predict positive if B <= 0, negative if B > 0
             return (
                 np.ones_like(p, dtype=np.int32)
@@ -538,15 +542,14 @@ def bayes_thresholds_from_costs(
     fp_abs = np.abs(fp)
     fn_abs = np.abs(fn)
 
-    den = fp_abs + fn_abs
-    if np.any(den <= 0):
+    scale = np.maximum(fp_abs, fn_abs)
+    if np.any(scale == 0):
         raise ValueError("All |fp_cost| + |fn_cost| must be > 0")
 
-    thresholds = fp_abs / den
+    # Halve only pairs at risk of overflow, preserving ordinary cutoffs bit for bit.
+    factor = np.where(scale > np.finfo(float).max / 2, 0.5, 1.0)
+    thresholds = (factor * fp_abs) / (factor * fp_abs + factor * fn_abs)
     n_classes = len(thresholds)
-
-    # Create prediction function based on margin rule choice
-    cost_totals = fp_abs + fn_abs  # (c_j + r_j) for each class
 
     def predict_multiclass_bayes(probs):
         p = np.asarray(probs)
@@ -556,9 +559,8 @@ def bayes_thresholds_from_costs(
             raise ValueError(f"Expected {n_classes} classes, got {p.shape[1]}")
 
         if use_weighted_margin:
-            # Correct Bayes rule: argmax_j [(c_j + r_j) * (p_j - τ_j)]
-            # Equivalently: argmax_j [(c_j + r_j) * p_j - c_j]
-            weighted_scores = cost_totals[None, :] * p - fp_abs[None, :]
+            # Multiplying before adding avoids overflow in the sum of the costs.
+            weighted_scores = p * fn_abs - (1 - p) * fp_abs
             predictions = np.argmax(weighted_scores, axis=1).astype(np.int32)
         else:
             # Unweighted margin (only optimal when all cost totals are equal)
@@ -584,10 +586,11 @@ def bayes_thresholds_from_costs(
         choices = predict_multiclass_bayes(p)
         weights = get_sample_weights(sample_weight, len(p))
         # A wrong choice j costs FP(j) plus FN(true class). Correct choices cost zero.
-        chosen_p = p[np.arange(len(p)), choices]
-        costs = (
-            (1 - chosen_p) * fp_abs[choices] + p @ fn_abs - chosen_p * fn_abs[choices]
-        )
+        # Exclude correct decisions before summing. Subtracting one dominant
+        # false-negative term afterwards can erase every smaller error cost.
+        errors = p.copy()
+        errors[np.arange(len(p)), choices] = 0
+        costs = errors.sum(axis=1) * fp_abs[choices] + errors @ fn_abs
         scores = np.array([np.average(costs, weights=weights)], dtype=np.float64)
     elif sample_weight is not None:
         raise ValueError("Expected cost requires probabilities when weights are given")

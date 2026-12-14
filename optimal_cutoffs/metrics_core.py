@@ -48,9 +48,14 @@ def fbeta_from_counts(
     predicted_factor, actual_factor = (
         ((1 / beta) ** 2, 1.0) if beta > 1 else (1.0, beta**2)
     )
-    denominator = predicted_factor * predicted + actual_factor * actual
+    # F-beta is TP divided by a weighted mean of the two positive masses.
+    # Normalized coefficients keep that mean within the input range.
+    total = predicted_factor + actual_factor
+    denominator = (predicted_factor / total) * predicted + (
+        actual_factor / total
+    ) * actual
     return np.divide(
-        (predicted_factor + actual_factor) * tp,
+        tp,
         denominator,
         out=np.zeros_like(denominator, dtype=float),
         where=denominator > 0,
@@ -293,7 +298,7 @@ def f1_score(
 
     Automatically handles both scalar and array inputs via NumPy broadcasting.
     """
-    return _safe_div(2 * tp, 2 * tp + fp + fn)
+    return _safe_div(tp, tp + 0.5 * fp + 0.5 * fn)
 
 
 def accuracy_score(
