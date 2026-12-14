@@ -480,45 +480,16 @@ def _optimize_multilabel(
     **kwargs,
 ) -> OptimizationResult:
     """Route multilabel optimization to appropriate algorithm."""
-    # Empirical mode
-    match (method, average):
-        case ("independent", Average.MACRO):
-            from .multilabel import optimize_macro_multilabel
+    from .multilabel import optimize_multilabel
 
-            return optimize_macro_multilabel(
-                y_true,
-                y_score,
-                metric=metric,
-                sample_weight=sample_weight,
-                comparison=comparison,
-                tolerance=tolerance,
-                **kwargs,
-            )
-
-        case ("coordinate_ascent", Average.MICRO):
-            from .multilabel import optimize_micro_multilabel
-
-            return optimize_micro_multilabel(
-                y_true,
-                y_score,
-                metric=metric,
-                sample_weight=sample_weight,
-                comparison=comparison,
-                tolerance=tolerance,
-                **kwargs,
-            )
-
-        case _:
-            # Fallback to general multilabel router
-            from .multilabel import optimize_multilabel
-
-            return optimize_multilabel(
-                y_true,
-                y_score,
-                metric=metric,
-                average=average.value,
-                sample_weight=sample_weight,
-                comparison=comparison,
-                tolerance=tolerance,
-                **kwargs,
-            )
+    return optimize_multilabel(
+        y_true,
+        y_score,
+        metric=metric,
+        average=average.value,
+        method=method,
+        sample_weight=sample_weight,
+        comparison=comparison,
+        tolerance=tolerance,
+        **kwargs,
+    )

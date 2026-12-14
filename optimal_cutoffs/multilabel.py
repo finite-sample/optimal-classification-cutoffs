@@ -7,7 +7,7 @@ Key insight: Multi-label problems are K independent binary problems!
 - Macro averaging: Optimize each label independently → O(K·n log n)
 - Micro averaging: Thresholds are coupled through global TP/FP/FN → Coordinate ascent
 
-All functions assume calibrated probabilities: E[y|p] = p
+Empirical scores compare decisions with observed labels.
 """
 
 from __future__ import annotations
@@ -145,7 +145,7 @@ def optimize_micro_multilabel(
     Args:
         y_true: True multi-label binary matrix. Shape: (n_samples, n_labels).
         y_score: Predicted probabilities for each label. Shape: (n_samples, n_labels).
-        metric: Metric to optimize ("f1", "precision", "recall"). Defaults to "f1".
+        metric: Metric to optimize on pooled counts. Defaults to "f1".
         max_iter: Maximum coordinate ascent iterations. Defaults to 30.
         sample_weight: Sample weights. Shape: (n_samples,). Optional.
         comparison: Comparison operator. Defaults to ">".
@@ -161,7 +161,11 @@ def optimize_micro_multilabel(
         >>> result = optimize_micro_multilabel(y_true, y_score, metric="f1")
         >>> # Thresholds are coupled - changing one affects global metric
     """
-    from .metrics_core import get_metric_function
+    from .metrics_core import (
+        confusion_matrix_from_predictions,
+        get_metric_function,
+        should_maximize_metric,
+    )
 
     # Validate inputs for multilabel
     labels_arr: np.ndarray = np.asarray(y_true, dtype=np.int8)
@@ -187,32 +191,18 @@ def optimize_micro_multilabel(
 
     metric_fn = get_metric_function(metric)
 
-    def compute_global_metric(tau: np.ndarray) -> float:
-        """Compute micro-averaged metric for given thresholds."""
-        total_tp = total_fp = total_fn = 0.0
+    predict = make_label_predictor(thresholds, comparison)
+    # Micro averaging pools every label decision, including true negatives.
+    flat_weights = np.repeat(weights_arr, n_labels)
+    direction = 1 if should_maximize_metric(metric) else -1
 
-        for j in range(n_labels):
-            # Binary predictions for label j
-            if comparison == ">=":
-                pred_j = (proba_arr[:, j] >= tau[j]).astype(int)
-            else:
-                pred_j = (proba_arr[:, j] > tau[j]).astype(int)
+    def compute_global_metric() -> float:
+        counts = confusion_matrix_from_predictions(
+            labels_arr.ravel(), predict(proba_arr).ravel(), flat_weights
+        )
+        return float(metric_fn(*counts))
 
-            true_j = labels_arr[:, j]
-
-            # Confusion matrix for label j
-            tp_j = np.sum(weights_arr * (true_j == 1) * (pred_j == 1))
-            fp_j = np.sum(weights_arr * (true_j == 0) * (pred_j == 1))
-            fn_j = np.sum(weights_arr * (true_j == 1) * (pred_j == 0))
-
-            total_tp += tp_j
-            total_fp += fp_j
-            total_fn += fn_j
-
-        # Micro metric (TN not meaningful for micro averaging)
-        return float(metric_fn(total_tp, 0.0, total_fp, total_fn))
-
-    best_score = compute_global_metric(thresholds)
+    best_score = compute_global_metric()
 
     # Coordinate ascent
     for _iteration in range(max_iter):
@@ -220,15 +210,17 @@ def optimize_micro_multilabel(
 
         for j in range(n_labels):
             # Fix all other thresholds, optimize τ_j
-            candidates = np.unique(proba_arr[:, j])
+            column = proba_arr[:, j]
+            endpoint = 0.0 if comparison == ">" else np.nextafter(column.max(), np.inf)
+            candidates = np.unique(np.r_[column, endpoint])
             best_tau_j = thresholds[j]
             best_score_j = best_score
 
             for tau_j in candidates:
                 thresholds[j] = tau_j
-                score = compute_global_metric(thresholds)
+                score = compute_global_metric()
 
-                if score > best_score_j + tolerance:
+                if direction * (score - best_score_j) > tolerance:
                     best_score_j = score
                     best_tau_j = tau_j
                     improved = True
@@ -242,7 +234,8 @@ def optimize_micro_multilabel(
     return OptimizationResult(
         thresholds=thresholds,
         scores=np.array([best_score]),
-        predict=make_label_predictor(thresholds, comparison),
+        predict=predict,
+        method="coordinate_ascent",
         task=Task.MULTILABEL,
         metric=f"micro_{metric}",
         n_classes=n_labels,
@@ -259,6 +252,7 @@ def optimize_multilabel(
     sample_weight: ArrayLike | None = None,
     comparison: str = ">",
     tolerance: float = 1e-10,
+    max_iter: int = 30,
 ) -> OptimizationResult:
     """General multi-label threshold optimization with automatic method selection.
 
@@ -276,12 +270,13 @@ def optimize_multilabel(
         sample_weight: Sample weights. Shape: (n_samples,). Optional.
         comparison: Comparison operator. Defaults to ">".
         tolerance: Numerical tolerance. Defaults to 1e-10.
+        max_iter: Maximum passes for micro coordinate ascent.
 
     Returns:
         Result with optimal thresholds and metric score
 
     Raises:
-        ValueError: If `average` is not "macro" or "micro".
+        ValueError: If the average or method is unsupported.
 
     Examples:
         >>> # Independent per-label optimization
@@ -296,17 +291,21 @@ def optimize_multilabel(
                 y_true,
                 y_score,
                 metric=metric,
-                method=method,
+                method="auto" if method == "independent" else method,
                 sample_weight=sample_weight,
                 comparison=comparison,
                 tolerance=tolerance,
             )
         case "micro":
+            if method not in {"auto", "coordinate_ascent", "coord_ascent"}:
+                raise ValueError(
+                    "Micro multilabel method must be coordinate_ascent or auto"
+                )
             return optimize_micro_multilabel(
                 y_true,
                 y_score,
                 metric=metric,
-                max_iter=30,
+                max_iter=max_iter,
                 sample_weight=sample_weight,
                 comparison=comparison,
                 tolerance=tolerance,

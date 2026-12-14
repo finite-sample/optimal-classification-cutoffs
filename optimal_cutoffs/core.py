@@ -311,6 +311,8 @@ def select_method_with_explanation(
             return "independent", notes
 
         case Task.MULTILABEL:
+            if average == Average.MICRO:
+                return "coordinate_ascent", ["Optimizing pooled counts across labels"]
             notes.append(f"Using independent per-label optimization for {metric}")
             return "independent", notes
 

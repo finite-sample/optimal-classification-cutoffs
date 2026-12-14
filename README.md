@@ -70,8 +70,11 @@ The [joint search guide](https://finite-sample.github.io/optimal-classification-
 
 ## Migrating independent multiclass predictions
 
-Earlier versions returned a binary matrix for empirical multiclass fits with
-`method="independent"`. Those fits now return one class index per row.
+Earlier versions returned a binary matrix when fitting empirical multiclass
+cutoffs independently. This includes `method="independent"`, macro or weighted
+`sort_scan` and `minimize`, and automatic independent scans. For example,
+`metric="precision"` or F1 with `comparison=">="` can select that path.
+Those fits now return one class index per row.
 If your code used `predict(p).argmax(axis=1)`, use `predict(p)` directly.
 When several classes qualify, their probabilities determine the winner.
 When none qualify, the largest probability wins.

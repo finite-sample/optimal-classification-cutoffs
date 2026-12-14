@@ -320,7 +320,7 @@ def optimize_multiclass(
     Routes to appropriate algorithm based on averaging strategy and method:
 
     - Macro + auto/coord_ascent: Margin rule with coordinate ascent (single-label)
-    - Macro + independent: Independent OvR optimization (can predict multiple)
+    - Macro + independent: Independent OvR optimization (one winner per row)
     - Micro: Single threshold optimization (single-label)
 
     Args:
@@ -347,7 +347,7 @@ def optimize_multiclass(
         >>> # Margin rule (single-label, coordinate ascent)
         >>> result = optimize_multiclass(y_true, y_score, method="coord_ascent")
         >>>
-        >>> # Independent optimization (can predict multiple classes)
+        >>> # Independent optimization (one winner per row)
         >>> result = optimize_multiclass(y_true, y_score, method="independent")
         >>>
         >>> # Micro averaging (single threshold)
