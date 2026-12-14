@@ -75,6 +75,46 @@ class OptimizationResult:
         """Summary score (mean for multiclass)."""
         return float(np.mean(self.scores))
 
+    def to_dict(self) -> dict[str, Any]:
+        """Export decisions and aggregate diagnostics without the predictor."""
+        return {
+            "task": self.task.value,
+            "method": self.method,
+            "average": self.average.value,
+            "metric": self.metric,
+            "n_classes": self.n_classes,
+            "thresholds": self.thresholds.tolist(),
+            "scores": self.scores.tolist(),
+            "score": self.score,
+            "notes": self.notes.copy(),
+            "warnings": self.warnings.copy(),
+            "diagnostics": dict(self.diagnostics or {}),
+        }
+
+    def summary(self) -> str:
+        """Describe the achieved tuning score, selection and any warnings."""
+        lines = [
+            f"{self.task.value} | {self.method} | averaging={self.average.value}",
+            f"Thresholds {self.thresholds} | {self.metric} scores {self.scores}",
+        ]
+        details = self.diagnostics or {}
+        if "direction" in details and "tie_policy" in details:
+            lines.append(f"Objective {details['direction']} | {details['tie_policy']}")
+        if "inclusive" in details and self.task == Task.BINARY:
+            comparison = ">=" if details["inclusive"] else ">"
+            lines.append(f"Positive if score {comparison} {self.threshold!r}")
+        if "k_realized" in details:
+            lines.append(f"Predicted positives {details['k_realized']}")
+        if details.get("tie_discrepancy", 0) > 1e-12:
+            lines.append(
+                f"Unrestricted scan {details['score_theoretical']:.6g} | "
+                f"achieved {details['score_actual']:.6g} "
+                "(equal scores must stay together)"
+            )
+        lines.extend(self.notes)
+        lines.extend(f"Warning: {warning}" for warning in self.warnings)
+        return "\n".join(lines)
+
     def __repr__(self) -> str:
         """Clean representation showing what matters."""
         match self.task:

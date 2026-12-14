@@ -263,8 +263,8 @@ def optimize_thresholds(
     result.task = inferred_task
     result.method = final_method
     result.average = inferred_average
-    result.notes = all_notes
-    result.warnings = all_warnings
+    result.notes = all_notes + result.notes
+    result.warnings = all_warnings + result.warnings
     result.metric = metric
 
     return result

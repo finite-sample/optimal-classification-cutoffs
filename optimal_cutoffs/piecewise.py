@@ -217,6 +217,8 @@ def optimal_threshold_sortscan(
         return _predict_from_threshold(probs, threshold, inclusive)
 
     diagnostics = {
+        "direction": "maximize",
+        "tie_policy": "equal scores stay together",
         "k_argmax": k_star,
         "k_realized": k_real,
         "score_theoretical": score_theoretical,
