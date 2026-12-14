@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [4.0.0] - 2026-12-13
+
 ### Changed
 
 - **Breaking change** — empirical independent multiclass fits now predict
@@ -19,11 +21,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   0.5 for binary and multilabel tasks or the highest probability for
   multiclass. Ties favor the fixed rule. Use `cross_validate` to evaluate
   tuning alone as the previous wrapper did.
-
-## [3.1.0] - 2026-12-13
-
-### Changed
-
 - Requires Python 3.13+, NumPy 2.1+, SciPy 1.14.1+ and scikit-learn 1.5.2+.
 - The [three-row example](https://finite-sample.github.io/optimal-classification-cutoffs/joint_cutoffs.html)
   previously reported 0.637124 by scoring classes separately. Its actual
@@ -33,8 +30,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Expected multiclass macro and weighted F-beta now tune cutoffs jointly.
   Small problems use exact enumeration and larger problems use coordinate
   ascent with a bound on possible improvement. Set `method="independent"`
-  for separate class scans with the corrected scoring rules. Expected mode now checks method names
-  instead of ignoring them. `sort_scan` selects independent scans.
+  for separate class scans with the corrected scoring rules. Expected mode
+  now checks method names instead of ignoring them. `sort_scan` selects independent scans.
   See the joint multiclass cutoffs guide.
 
 ### Fixed
@@ -42,7 +39,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Cross-validation now uses the fitted predictor on held-out rows. In a
   three-class regression case, the old margin rule scored 0.466667 even
   though the fitted decisions match all three labels and score 1.0.
-  Independent empirical predictions are evaluated column by column.
+  Independent multiclass fits are evaluated on the final winners.
   Macro F1 now includes all columns, counting a class absent from both
   labels and predictions as zero. Micro scores use pooled counts.
   The weighted expected multilabel helper also accepts list labels.

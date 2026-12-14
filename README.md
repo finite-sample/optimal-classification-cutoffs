@@ -68,6 +68,32 @@ Independent cutoffs give the middle row to class 0. Joint search raises the firs
 
 The [joint search guide](https://finite-sample.github.io/optimal-classification-cutoffs/joint_cutoffs.html) explains the limits, benchmark and bound on possible improvement. This objective differs from averaging F1 over possible true labels. If several labels can apply to one row, use `task="multilabel"`.
 
+## Migrating independent multiclass predictions
+
+Earlier versions returned a binary matrix for empirical multiclass fits with
+`method="independent"`. Those fits now return one class index per row.
+If your code used `predict(p).argmax(axis=1)`, use `predict(p)` directly.
+When several classes qualify, their probabilities determine the winner.
+When none qualify, the largest probability wins.
+
+To keep separate decisions, supply a binary target matrix and select
+`task="multilabel"`. In this example the labels are zero-based class indices
+in the same order as the probability columns.
+
+```python
+import numpy as np
+from optimal_cutoffs import optimize_thresholds
+
+y = np.array([0, 1, 2])
+p = np.array([[0.8, 0.1, 0.1], [0.45, 0.4, 0.15], [0.1, 0.1, 0.8]])
+single = optimize_thresholds(y, p, task="multiclass", method="independent")
+targets = np.eye(p.shape[1], dtype=int)[y]
+separate = optimize_thresholds(targets, p, task="multilabel", method="independent")
+
+print(single.predict(p).tolist())  # [0, 1, 2]
+print(separate.predict(p).shape)  # (3, 3)
+```
+
 ## Choose actions by cost
 
 Rows of the cost matrix represent true classes. Columns represent actions. Here a missed positive costs five times as much as a false alarm. On the first row, predicting positive costs 0.80 in expectation and predicting negative costs 1.00.
