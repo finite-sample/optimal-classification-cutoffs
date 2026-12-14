@@ -30,7 +30,9 @@ The classifier itself is never refitted by this function.
 Each held-out score compares the fitted predictions with actual labels,
 even if the training objective uses expected counts.
 
-For multiclass accuracy, count correct rows. Macro F1 averages over every
+Each split returns one score. For multiclass F1, a fit with no averaging
+specified in its result (including Bayes decisions) uses macro averaging
+for validation. For multiclass accuracy, count correct rows. Macro F1 averages over every
 class, counting an absent class with no predictions as zero. For multilabel
 data the decisions are binary columns. Micro averaging pools counts.
 

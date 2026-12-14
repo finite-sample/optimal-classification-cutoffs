@@ -37,21 +37,21 @@ def _held_out_score(fit, truth, predicted, metric, weights):
     if fit.task == Task.BINARY:
         counts = confusion_matrix_from_predictions(truth, predicted, weights)
         return get_metric_function(metric)(*counts)
+    average = fit.average
+    if average in (Average.AUTO, Average.NONE):
+        average = Average.MACRO
     if fit.task == Task.MULTICLASS:
         if truth.ndim == 2:
             truth = truth.argmax(axis=1)
         return compute_multiclass_metrics_from_labels(
-            truth, predicted, metric, fit.average.value, weights, fit.n_classes
+            truth, predicted, metric, average.value, weights, fit.n_classes
         )
     matrices = [
         confusion_matrix_from_predictions(y, decision, weights)
         for y, decision in zip(truth.T, predicted.T, strict=True)
     ]
-    average = fit.average
     if average == Average.MICRO:
         return get_metric_function(metric)(*np.sum(matrices, axis=0))
-    if average in (Average.AUTO, Average.NONE):
-        average = Average.MACRO
     return multiclass_metric_ovr(matrices, metric, average.value)
 
 

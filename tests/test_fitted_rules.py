@@ -100,3 +100,22 @@ def test_competing_eligible_classes_are_scored_after_assignment():
     np.testing.assert_array_equal(fit.predict(p), np.zeros(6))
     # Only the first class receives predictions. Its F1 is 4 / (6 + 2).
     assert fit.score == pytest.approx(1 / 6)
+
+
+@pytest.mark.parametrize(
+    "options",
+    [
+        {"mode": "bayes", "fp_costs": np.ones(3), "fn_costs": np.ones(3)},
+        {"average": "none", "method": "independent"},
+    ],
+)
+def test_multiclass_cv_returns_one_scalar_per_fold(options):
+    p = np.tile(P, (6, 1))
+    y = np.tile(Y, 6)
+    _, scores = cv.cross_validate(y, p, cv=3, random_state=5, **options)
+    assert scores.shape == (3,)
+    expected = []
+    for train, test in StratifiedKFold(3, shuffle=True, random_state=5).split(p, y):
+        fit = optimize_thresholds(y[train], p[train], **options)
+        expected.append(f1_score(y[test], fit.predict(p[test]), average="macro"))
+    np.testing.assert_allclose(scores, expected)
