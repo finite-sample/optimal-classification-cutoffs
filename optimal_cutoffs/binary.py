@@ -17,11 +17,13 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 
-from .core import OptimizationResult, Task
+from .core import binary_decision
 from .validation import validate_binary_classification
 
 if TYPE_CHECKING:
     from numpy.typing import ArrayLike
+
+    from .core import OptimizationResult
 
 
 def optimize_f1_binary(
@@ -65,48 +67,24 @@ def optimize_f1_binary(
         y_true, y_score, sample_weight, require_proba=True
     )
 
-    # Create F-beta metric function name
-    if beta == 1.0:
-        metric_name = "f1"
-    else:
-        # Register F-beta metric if not already registered
-        from .metrics_core import register_metric
+    from .metrics_core import fbeta_from_counts
 
-        def fbeta_metric(tp, tn, fp, fn):
-            # Vectorized F-beta metric
-            tp, tn, fp, fn = (
-                np.asarray(tp),
-                np.asarray(tn),
-                np.asarray(fp),
-                np.asarray(fn),
-            )
-            denom = (1 + beta**2) * tp + beta**2 * fp + fn
-            return np.where(denom > 0, (1 + beta**2) * tp / denom, 0.0)
-
-        metric_name = f"f{beta}_score"
-        register_metric(metric_name, fbeta_metric, is_piecewise=True, maximize=True)
+    def fbeta_metric(tp, tn, fp, fn):
+        return fbeta_from_counts(tp, tp + fp, tp + fn, beta)
 
     # Use sort-and-scan optimization
     result = optimal_threshold_sortscan(
         y_true,
         y_score,
-        metric=metric_name,
+        metric=fbeta_metric,
         sample_weight=sample_weight,
         inclusive=(comparison == ">="),
         require_proba=True,
         tolerance=1e-12,
     )
 
-    from .validation import make_binary_predictor
-
-    return OptimizationResult(
-        thresholds=result.thresholds,
-        scores=result.scores,
-        predict=make_binary_predictor(result.thresholds[0], comparison),
-        task=Task.BINARY,
-        metric=f"f{beta}_score" if beta != 1.0 else "f1_score",
-        n_classes=2,
-    )
+    result.metric = f"f{beta}_score" if beta != 1.0 else "f1_score"
+    return result
 
 
 def optimize_utility_binary(
@@ -115,13 +93,14 @@ def optimize_utility_binary(
     *,
     utility: dict[str, float],
     sample_weight: ArrayLike | None = None,
+    comparison: str = ">",
 ) -> OptimizationResult:
     """Optimize binary classification using utility/cost specification.
 
     Computes the Bayes-optimal threshold using the closed-form formula:
     τ* = (u_tn - u_fp) / [(u_tp - u_fn) + (u_tn - u_fp)]
 
-    This is exact and runs in O(1) time.
+    The cutoff is constant-time. Evaluating expected utility costs O(n).
 
     Args:
         y_true: True binary labels. Can be None for pure Bayes optimization. Shape:
@@ -131,13 +110,10 @@ def optimize_utility_binary(
         utility: Utility specification with keys "tp", "tn", "fp", "fn"
         sample_weight: Sample weights (affects expected utility computation). Shape:
             (n_samples,)
+        comparison: Positive decision rule, ">" or ">=".
 
     Returns:
         Result with optimal threshold, expected utility, and predict function
-
-    Raises:
-        ValueError: If probabilities are not in the range [0, 1] for utility
-            optimization.
 
     Examples:
         >>> # FN costs 5x more than FP
@@ -147,36 +123,20 @@ def optimize_utility_binary(
         0.11764705882352941
     """
     from .bayes import BayesOptimal, UtilitySpec
+    from .validation import normalize_binary_probabilities, validate_probabilities
 
-    # Validate probabilities
-    y_score = np.asarray(y_score, dtype=np.float64)
-    if y_score.ndim == 2 and y_score.shape[1] == 2:
-        y_score = y_score[:, 1]  # Extract positive class
-    elif y_score.ndim == 2 and y_score.shape[1] == 1:
-        y_score = y_score.ravel()
-
-    if not np.all((y_score >= 0) & (y_score <= 1)):
-        raise ValueError("Probabilities must be in [0, 1] for utility optimization")
-
-    # Create utility specification
-    utility_spec = UtilitySpec.from_dict(utility)
-    optimizer = BayesOptimal(utility_spec)
-
-    # Compute optimal threshold (closed form)
-    threshold = optimizer.compute_threshold()
-
-    # Compute expected utility on this data
-    expected_utility = optimizer.expected_utility(y_score)
-
-    from .validation import make_binary_predictor
-
-    return OptimizationResult(
-        thresholds=np.array([threshold]),
-        scores=np.array([expected_utility]),
-        predict=make_binary_predictor(threshold, ">="),
-        task=Task.BINARY,
+    probabilities = validate_probabilities(
+        normalize_binary_probabilities(np.asarray(y_score)), binary=True
+    )
+    optimizer = BayesOptimal(UtilitySpec.from_dict(utility))
+    weights = None if sample_weight is None else np.asarray(sample_weight)
+    return binary_decision(
+        threshold=optimizer.compute_threshold(),
+        score=optimizer.expected_utility(probabilities, weights),
+        comparison=comparison,
+        method="closed_form",
         metric="expected_utility",
-        n_classes=2,
+        notes=["Expected utility assumes calibrated probabilities."],
     )
 
 
@@ -189,6 +149,7 @@ def optimize_metric_binary(
     sample_weight: ArrayLike | None = None,
     comparison: str = ">",
     tolerance: float = 1e-10,
+    require_proba: bool = True,
 ) -> OptimizationResult:
     """General binary metric optimization with automatic method selection.
 
@@ -208,6 +169,7 @@ def optimize_metric_binary(
         sample_weight: Sample weights. Shape: (n_samples,)
         comparison: Comparison operator for threshold. Must be ">" or ">="
         tolerance: Numerical tolerance for optimization
+        require_proba: Restrict scores to probabilities for the sorted scan.
 
     Returns:
         Result with optimal threshold, metric score, and predict function
@@ -225,10 +187,10 @@ def optimize_metric_binary(
     from .optimize import optimize_gradient, optimize_scipy
     from .piecewise import optimal_threshold_sortscan
 
-    # Validate inputs
-    y_true, y_score, sample_weight = validate_binary_classification(
-        y_true, y_score, sample_weight, require_proba=True
-    )
+    y_true = np.asarray(y_true)
+    y_score = np.asarray(y_score)
+    if sample_weight is not None:
+        sample_weight = np.asarray(sample_weight)
 
     # Method selection
     if method == "auto":
@@ -237,17 +199,17 @@ def optimize_metric_binary(
     # Route to appropriate optimizer
     match method:
         case "sort_scan":
-            result = optimal_threshold_sortscan(
+            return optimal_threshold_sortscan(
                 y_true,
                 y_score,
                 metric=metric,
                 sample_weight=sample_weight,
                 inclusive=(comparison == ">="),
-                require_proba=True,
+                require_proba=require_proba,
                 tolerance=tolerance,
             )
         case "minimize":
-            result = optimize_scipy(  # preen: allow-dropped-arg
+            return optimize_scipy(  # preen: allow-dropped-arg
                 y_true,
                 y_score,
                 metric,
@@ -256,7 +218,7 @@ def optimize_metric_binary(
                 tol=tolerance,
             )
         case "gradient":
-            result = optimize_gradient(
+            return optimize_gradient(
                 y_true,
                 y_score,
                 metric,
@@ -265,18 +227,7 @@ def optimize_metric_binary(
                 tol=tolerance,
             )
         case _:
-            raise ValueError(f"Unknown method: {method}")
-
-    from .validation import make_binary_predictor
-
-    return OptimizationResult(
-        thresholds=result.thresholds,
-        scores=result.scores,
-        predict=make_binary_predictor(result.thresholds[0], comparison),
-        task=Task.BINARY,
-        metric=metric,
-        n_classes=2,
-    )
+            raise ValueError(f"Invalid optimization method: {method}")
 
 
 __all__ = [

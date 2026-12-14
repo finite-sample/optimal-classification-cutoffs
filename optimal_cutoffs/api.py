@@ -59,7 +59,9 @@ def optimize_thresholds(
         average: Averaging strategy for multiclass/multilabel. AUTO selects sensible
             default.
         method: Optimization algorithm. AUTO selects best method per task+metric.
-        mode: "empirical" (standard) or "expected" (requires calibrated probabilities)
+        mode: "empirical" uses labels. "expected" optimizes F-beta from expected
+            counts. "bayes" uses a utility or class costs. The latter two assume
+            calibrated probabilities. Binary utility also overrides empirical F1.
         sample_weight: Sample weights
         utility: Utility specification for binary Bayes optimization with keys "tp",
             "tn", "fp", "fn".
@@ -148,7 +150,7 @@ def optimize_thresholds(
     # Validate metric exists
     from .metrics_core import METRICS
 
-    if metric not in METRICS:
+    if metric not in METRICS and not (mode == "expected" and metric == "fbeta"):
         raise ValueError(
             f"Unknown metric: '{metric}'. Available metrics: {list(METRICS.keys())}"
         )
@@ -159,20 +161,13 @@ def optimize_thresholds(
     if isinstance(average, str):
         average = Average(average.lower())
 
-    # Check that empirical mode has true labels
+    if mode not in {"empirical", "expected", "bayes"}:
+        raise ValueError(f"Unknown mode: {mode}")
     if mode == "empirical" and y_true is None:
         raise ValueError("y_true required for empirical optimization")
-
-    # For Bayes and Expected modes, y_true is not needed
-    # Handle None inputs gracefully for these cases
-    if (mode == "bayes" or mode == "expected") and y_true is None:
-        # Create dummy y_true for downstream processing
-        y_score = np.asarray(y_score)
-        y_true = np.zeros(len(y_score), dtype=int)  # Dummy labels
-    else:
-        # Convert inputs normally
+    y_score = np.asarray(y_score)
+    if y_true is not None:
         y_true = np.asarray(y_true)
-        y_score = np.asarray(y_score)
 
     if sample_weight is not None:
         sample_weight = np.asarray(sample_weight)
@@ -181,7 +176,6 @@ def optimize_thresholds(
     all_notes = []
     all_warnings = []
 
-    # 1. Task inference
     match task:
         case Task.AUTO:
             inferred_task, task_notes, task_warnings = infer_task_with_explanation(
@@ -193,8 +187,9 @@ def optimize_thresholds(
             inferred_task = task
             all_notes.append(f"Using explicit task: {task.value}")
 
-    # 2. Average strategy selection
     match average:
+        case _ if inferred_task == Task.BINARY or mode == "bayes":
+            inferred_average = Average.NONE
         case Average.AUTO if (
             inferred_task == Task.MULTICLASS
             and mode == "empirical"
@@ -211,21 +206,101 @@ def optimize_thresholds(
             inferred_average = average
             all_notes.append(f"Using explicit averaging: {average.value}")
 
-    # 3. Method selection
+    # Label-free objectives choose their own solver and supply its metadata.
+    if mode == "expected":
+        if utility is not None:
+            raise ValueError("Use mode='bayes' for utility optimization")
+        from .expected import expected_fbeta
+
+        result = expected_fbeta(
+            y_score,
+            task=inferred_task,
+            y_true=y_true,
+            average=inferred_average,
+            sample_weight=sample_weight,
+            comparison=comparison,
+            **kwargs,
+        )
+    elif inferred_task == Task.BINARY and (utility is not None or mode == "bayes"):
+        from .binary import optimize_utility_binary
+
+        if utility is None:
+            raise ValueError("Binary Bayes mode requires utility")
+        result = optimize_utility_binary(
+            y_true,
+            y_score,
+            utility=dict(utility),
+            sample_weight=sample_weight,
+            comparison=comparison,
+        )
+    elif mode == "bayes":
+        from .bayes_core import bayes_thresholds_from_costs
+
+        if inferred_task != Task.MULTICLASS or fp_costs is None or fn_costs is None:
+            raise ValueError("Multiclass Bayes mode requires 'fp_costs' and 'fn_costs'")
+        result = bayes_thresholds_from_costs(
+            np.asarray(fp_costs),
+            np.asarray(fn_costs),
+            probabilities=y_score,
+            sample_weight=sample_weight,
+        )
+    else:
+        result = _empirical_thresholds(
+            np.asarray(y_true),
+            y_score,
+            inferred_task,
+            inferred_average,
+            metric,
+            method,
+            sample_weight,
+            comparison,
+            tolerance,
+            **kwargs,
+        )
+    result.notes = all_notes + result.notes
+    result.warnings = all_warnings + result.warnings
+    if inferred_task == Task.BINARY:
+        details = result.diagnostics or {}
+        details["n_obs"] = len(y_score)
+        if sample_weight is not None or "k_realized" not in details:
+            chosen = result.predict(y_score)
+            details["k_realized"] = int(chosen.sum())
+            if sample_weight is not None:
+                weights = np.asarray(sample_weight, dtype=float)
+                details["total_weight"] = float(weights.sum())
+                details["positive_weight"] = float(weights @ chosen)
+        result.diagnostics = details
+    return result
+
+
+def _empirical_thresholds(
+    y_true: NDArray,
+    y_score: NDArray,
+    inferred_task: Task,
+    inferred_average: Average,
+    metric: str,
+    method: str,
+    sample_weight: NDArray | None,
+    comparison: str,
+    tolerance: float,
+    **kwargs,
+) -> OptimizationResult:
+    """Select a search method only when optimizing against observed labels."""
+    all_notes = []
+
     if method == "auto":
         n_samples = len(y_true)
         inferred_method, method_notes = select_method_with_explanation(
             inferred_task,
             metric,
             n_samples,
-            average=inferred_average if mode == "empirical" else Average.AUTO,
+            average=inferred_average,
         )
         all_notes.extend(method_notes)
     else:
         inferred_method = method
         all_notes.append(f"Using explicit method: {method}")
 
-    # 4. Handle auto method selection edge cases
     final_method = inferred_method
     if (
         method == "auto"
@@ -241,31 +316,41 @@ def optimize_thresholds(
             "requirement"
         )
 
-    # Route to appropriate implementation
-    result = _route_to_implementation(
-        y_true,
-        y_score,
-        task=inferred_task,
-        metric=metric,
-        average=inferred_average,
-        method=final_method,
-        mode=mode,
-        sample_weight=sample_weight,
-        utility=utility,
-        fp_costs=fp_costs,
-        fn_costs=fn_costs,
-        comparison=comparison,
-        tolerance=tolerance,
-        **kwargs,
-    )
+    if inferred_task == Task.BINARY:
+        from .binary import optimize_metric_binary
 
-    # 5. Add explainability metadata
-    result.task = inferred_task
-    result.method = final_method
-    result.average = inferred_average
+        result = optimize_metric_binary(
+            y_true,
+            y_score,
+            metric=metric,
+            method=final_method,
+            sample_weight=sample_weight,
+            comparison=comparison,
+            tolerance=tolerance,
+            **kwargs,
+        )
+    else:
+        solver = (
+            _optimize_multiclass
+            if inferred_task == Task.MULTICLASS
+            else _optimize_multilabel
+        )
+        result = solver(
+            y_true,
+            y_score,
+            metric=metric,
+            average=inferred_average,
+            method=final_method,
+            sample_weight=sample_weight,
+            comparison=comparison,
+            tolerance=tolerance,
+            **kwargs,
+        )
+        result.task = inferred_task
+        result.method = final_method
+        result.average = inferred_average
+        result.metric = metric
     result.notes = all_notes + result.notes
-    result.warnings = all_warnings + result.warnings
-    result.metric = metric
 
     return result
 
@@ -303,191 +388,6 @@ def optimize_decisions(
     )
 
 
-def _route_to_implementation(
-    y_true: NDArray,
-    y_score: NDArray,
-    *,
-    task: Task,
-    metric: str,
-    average: Average,
-    method: str,
-    mode: str,
-    sample_weight: NDArray | None = None,
-    utility: Mapping[str, float | int] | None = None,
-    fp_costs: ArrayLike | None = None,
-    fn_costs: ArrayLike | None = None,
-    comparison: str = ">",
-    tolerance: float = 1e-10,
-    **kwargs,
-) -> OptimizationResult:
-    """Route to appropriate implementation based on task and method."""
-    match task:
-        case Task.BINARY:
-            return _optimize_binary(
-                y_true,
-                y_score,
-                metric=metric,
-                method=method,
-                mode=mode,
-                sample_weight=sample_weight,
-                utility=utility,
-                comparison=comparison,
-                tolerance=tolerance,
-                **kwargs,
-            )
-
-        case Task.MULTICLASS:
-            return _optimize_multiclass(
-                y_true,
-                y_score,
-                metric=metric,
-                average=average,
-                method=method,
-                mode=mode,
-                sample_weight=sample_weight,
-                fp_costs=fp_costs,
-                fn_costs=fn_costs,
-                comparison=comparison,
-                tolerance=tolerance,
-                **kwargs,
-            )
-
-        case Task.MULTILABEL:
-            return _optimize_multilabel(
-                y_true,
-                y_score,
-                metric=metric,
-                average=average,
-                method=method,
-                mode=mode,
-                sample_weight=sample_weight,
-                comparison=comparison,
-                tolerance=tolerance,
-                **kwargs,
-            )
-
-        case _:
-            raise ValueError(f"Unknown task: {task}")
-
-
-def _optimize_binary(
-    y_true: NDArray,
-    y_score: NDArray,
-    *,
-    metric: str,
-    method: str,
-    mode: str,
-    sample_weight: NDArray | None = None,
-    utility: Mapping[str, float | int] | None = None,
-    comparison: str = ">",
-    tolerance: float = 1e-10,
-    **kwargs,
-) -> OptimizationResult:
-    """Route binary optimization to appropriate algorithm."""
-    if mode == "expected":
-        from .expected import dinkelbach_expected_fbeta_binary
-
-        return dinkelbach_expected_fbeta_binary(
-            y_score, comparison=comparison, **kwargs
-        )
-
-    if mode == "bayes":
-        from .bayes import threshold as bayes_threshold
-        from .core import OptimizationResult, Task
-
-        # Extract costs/benefits from utility dictionary. All four documented keys
-        # ("tp", "tn", "fp", "fn") enter the closed form
-        #   tau* = (u_tn - u_fp) / [(u_tp - u_fn) + (u_tn - u_fp)]
-        util = utility or {}
-        cost_fp = -util.get(
-            "fp", 0
-        )  # Convert from utility (negative cost) to positive cost
-        cost_fn = -util.get(
-            "fn", 0
-        )  # Convert from utility (negative cost) to positive cost
-        benefit_tp = util.get("tp", 0)
-        benefit_tn = util.get("tn", 0)
-
-        # Compute Bayes optimal threshold
-        optimal_thresh = bayes_threshold(
-            cost_fp=cost_fp,
-            cost_fn=cost_fn,
-            benefit_tp=benefit_tp,
-            benefit_tn=benefit_tn,
-        )
-
-        # Return OptimizationResult format
-        def predict_fn(scores):
-            return (scores >= optimal_thresh).astype(int)
-
-        return OptimizationResult(
-            thresholds=np.array([optimal_thresh]),
-            scores=np.array([np.nan]),  # Bayes optimization doesn't produce a score
-            predict=predict_fn,
-            task=Task.BINARY,
-        )
-
-    # Empirical mode
-    # Check if utility-based optimization is requested
-    if utility is not None:
-        from .binary import optimize_utility_binary
-
-        return optimize_utility_binary(
-            y_true, y_score, utility=dict(utility), sample_weight=sample_weight
-        )
-
-    match method:
-        case "sort_scan":
-            from .piecewise import optimal_threshold_sortscan
-
-            # Convert comparison parameter to inclusive for sort_scan method
-            inclusive = comparison == ">="
-
-            return optimal_threshold_sortscan(
-                y_true,
-                y_score,
-                metric=metric,
-                sample_weight=sample_weight,
-                inclusive=inclusive,
-                tolerance=tolerance,
-                **kwargs,
-            )
-
-        case "minimize":
-            from .binary import optimize_metric_binary
-
-            return optimize_metric_binary(
-                y_true,
-                y_score,
-                metric=metric,
-                method="minimize",
-                sample_weight=sample_weight,
-                comparison=comparison,
-                tolerance=tolerance,
-                **kwargs,
-            )
-
-        case "gradient":
-            from .binary import optimize_metric_binary
-
-            return optimize_metric_binary(
-                y_true,
-                y_score,
-                metric=metric,
-                method="gradient",
-                sample_weight=sample_weight,
-                comparison=comparison,
-                tolerance=tolerance,
-                **kwargs,
-            )
-
-        case _:
-            raise ValueError(
-                f"Invalid optimization method: '{method}' is not supported for binary "
-                f"classification"
-            )
-
-
 def _optimize_multiclass(
     y_true: NDArray,
     y_score: NDArray,
@@ -495,39 +395,12 @@ def _optimize_multiclass(
     metric: str,
     average: Average,
     method: str,
-    mode: str,
     sample_weight: NDArray | None = None,
-    fp_costs: ArrayLike | None = None,
-    fn_costs: ArrayLike | None = None,
     comparison: str = ">",
     tolerance: float = 1e-10,
     **kwargs,
 ) -> OptimizationResult:
     """Route multiclass optimization to appropriate algorithm."""
-    if mode == "bayes":
-        from .bayes_core import bayes_thresholds_from_costs
-
-        if fp_costs is None or fn_costs is None:
-            raise ValueError("Bayes mode requires 'fp_costs' and 'fn_costs' arrays")
-
-        return bayes_thresholds_from_costs(
-            np.asarray(fp_costs),
-            np.asarray(fn_costs),
-        )
-
-    if mode == "expected":
-        from .expected import expected_optimize_multiclass
-
-        # Convert Average enum to literal string
-        avg_literal = average.value if average != Average.AUTO else "macro"
-        return expected_optimize_multiclass(
-            y_score,
-            metric=metric,
-            average=avg_literal,  # type: ignore[arg-type]
-            sample_weight=sample_weight,
-            **kwargs,
-        )
-
     # Empirical mode
     if average == Average.MICRO:
         if method not in {"micro", "sort_scan", "minimize"}:
@@ -594,25 +467,12 @@ def _optimize_multilabel(
     metric: str,
     average: Average,
     method: str,
-    mode: str,
     sample_weight: NDArray | None = None,
     comparison: str = ">",
     tolerance: float = 1e-10,
     **kwargs,
 ) -> OptimizationResult:
     """Route multilabel optimization to appropriate algorithm."""
-    if mode == "expected":
-        from .expected import dinkelbach_expected_fbeta_multilabel
-
-        # Convert Average enum to literal string
-        avg_literal = average.value if average != Average.AUTO else "macro"
-        return dinkelbach_expected_fbeta_multilabel(
-            y_score,
-            average=avg_literal,  # type: ignore[arg-type]
-            comparison=comparison,
-            **kwargs,
-        )
-
     # Empirical mode
     match (method, average):
         case ("independent", Average.MACRO):

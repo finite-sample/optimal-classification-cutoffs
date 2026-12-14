@@ -19,7 +19,6 @@ from typing import TYPE_CHECKING, Any, Literal
 
 import numpy as np
 
-from .core import OptimizationResult
 from .metrics_core import (
     apply_metric_to_confusion_counts,
     compute_vectorized_confusion_matrices,
@@ -29,6 +28,8 @@ from .validation import get_sample_weights, validate_binary_classification
 
 if TYPE_CHECKING:
     from collections.abc import Callable
+
+    from .core import OptimizationResult
 
 Array = np.ndarray[Any, Any]
 
@@ -110,15 +111,6 @@ def _realized_k(p_sorted: Array, threshold: float, inclusive: bool) -> int:
     t = -threshold
     side: Literal["left", "right"] = "right" if inclusive else "left"
     return int(np.searchsorted(q, t, side=side))
-
-
-def _predict_from_threshold(probs: Array, threshold: float, inclusive: bool) -> Array:
-    """Predict labels (0/1) from probabilities and threshold."""
-    from .validation import apply_threshold, normalize_binary_probabilities
-
-    p = normalize_binary_probabilities(np.asarray(probs))
-    comparison = ">=" if inclusive else ">"
-    return apply_threshold(p, threshold, comparison)
 
 
 def optimal_threshold_sortscan(
@@ -205,16 +197,16 @@ def optimal_threshold_sortscan(
     threshold = _compute_threshold_midpoint(p_sorted, k_cut, inclusive, tolerance)
 
     # 6) Evaluate the achieved score at that threshold (handles ties & numerics)
-    pred_labels = _predict_from_threshold(p, threshold, inclusive)
+    from .validation import make_binary_predictor
+
+    comparison = ">=" if inclusive else ">"
+    pred_labels = make_binary_predictor(threshold, comparison)(p)
     tp, tn, fp, fn = confusion_matrix_from_predictions(
         y, pred_labels, sample_weight=weights
     )
     score_actual = _evaluate_metric_scalar_efficient(metric_fn, tp, tn, fp, fn)
 
     k_real = _realized_k(p_sorted, threshold, inclusive)
-
-    def predict_binary(probs: Array) -> Array:
-        return _predict_from_threshold(probs, threshold, inclusive)
 
     diagnostics = {
         "direction": "maximize",
@@ -224,18 +216,16 @@ def optimal_threshold_sortscan(
         "score_theoretical": score_theoretical,
         "score_actual": score_actual,
         "tie_discrepancy": abs(score_actual - score_theoretical),
-        "inclusive": inclusive,
         "require_proba": require_proba,
     }
 
-    from .core import Task
+    from .core import binary_decision
 
-    return OptimizationResult(
-        thresholds=np.array([float(threshold)], dtype=float),
-        scores=np.array([float(score_actual)], dtype=float),
-        predict=predict_binary,
-        task=Task.BINARY,
-        metric="piecewise_metric",
-        n_classes=2,
+    return binary_decision(
+        threshold=float(threshold),
+        score=float(score_actual),
+        comparison=comparison,
+        method="sort_scan",
+        metric=metric if isinstance(metric, str) else "piecewise_metric",
         diagnostics=diagnostics,
     )

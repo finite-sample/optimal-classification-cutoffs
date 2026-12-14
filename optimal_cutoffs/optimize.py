@@ -19,7 +19,7 @@ import logging
 import numpy as np
 from scipy import optimize
 
-from .core import OptimizationResult, Task
+from .core import OptimizationResult, Task, binary_decision
 from .numba_utils import jit, numba_with_fallback
 from .validation import get_sample_weights, validate_binary_classification
 
@@ -357,15 +357,12 @@ def optimize_sort_scan(
         threshold, score = _generic_sort_scan(labels, scores, metric, weights, operator)
 
     threshold = _probability_cut(threshold)
-    from .validation import make_binary_predictor
-
-    return OptimizationResult(
-        thresholds=np.array([threshold], dtype=float),
-        scores=np.array([score], dtype=float),
-        predict=make_binary_predictor(threshold, operator),
-        task=Task.BINARY,
+    return binary_decision(
+        threshold=float(threshold),
+        score=float(score),
+        method="sort_scan",
+        comparison=operator,
         metric=metric,
-        n_classes=2,
     )
 
 
@@ -442,21 +439,24 @@ def optimize_scipy(
             objective, bounds=bounds, method=method, options={"xatol": tol}
         )
         # scipy's OptimizeResult is typed as a bare object in its stubs.
-        optimal_threshold = _probability_cut(result.x)  # pyright: ignore[reportAttributeAccessIssue]
-        optimal_score = -float(result.fun)  # pyright: ignore[reportAttributeAccessIssue]
+        success = result.success  # pyright: ignore[reportAttributeAccessIssue]
+        if not success:
+            raise RuntimeError("SciPy did not converge")
+        cut = result.x  # pyright: ignore[reportAttributeAccessIssue]
+        optimal_threshold = _probability_cut(cut)
+        optimal_score = -objective(optimal_threshold)
     except Exception:
         logger.warning("Scipy optimization failed, falling back to sort_scan")
-        return optimize_sort_scan(labels, scores, metric, weights, operator)
+        fallback = optimize_sort_scan(labels, scores, metric, weights, operator)
+        fallback.warnings.append("SciPy optimization failed. Used sort_scan instead.")
+        return fallback
 
-    from .validation import make_binary_predictor
-
-    return OptimizationResult(
-        thresholds=np.array([optimal_threshold], dtype=float),
-        scores=np.array([optimal_score], dtype=float),
-        predict=make_binary_predictor(optimal_threshold, operator),
-        task=Task.BINARY,
+    return binary_decision(
+        threshold=float(optimal_threshold),
+        score=float(optimal_score),
+        method="minimize",
+        comparison=operator,
         metric=metric,
-        n_classes=2,
     )
 
 
@@ -511,15 +511,12 @@ def optimize_gradient(
     threshold = _probability_cut(threshold)
     final_score = evaluate_metric(threshold)
 
-    from .validation import make_binary_predictor
-
-    return OptimizationResult(
-        thresholds=np.array([threshold], dtype=float),
-        scores=np.array([final_score], dtype=float),
-        predict=make_binary_predictor(threshold, operator),
-        task=Task.BINARY,
+    return binary_decision(
+        threshold=float(threshold),
+        score=float(final_score),
+        method="gradient",
+        comparison=operator,
         metric=metric,
-        n_classes=2,
     )
 
 
