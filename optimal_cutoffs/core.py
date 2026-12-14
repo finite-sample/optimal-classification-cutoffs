@@ -36,6 +36,19 @@ class Average(Enum):
     NONE = "none"
 
 
+@dataclass(frozen=True)
+class FittedRule:
+    """A fitted predictor whose identity is independent of its search algorithm."""
+
+    name: str
+    apply: Callable[[NDArray], NDArray] = field(repr=False)
+    comparison: str | None = None
+
+    def __call__(self, scores):
+        """Apply this rule to new scores."""
+        return self.apply(scores)
+
+
 @dataclass
 class OptimizationResult:
     """Result from threshold optimization with explainable auto-selection."""
@@ -62,6 +75,11 @@ class OptimizationResult:
     diagnostics: dict[str, Any] | None = field(default=None, repr=False)
 
     @property
+    def rule(self) -> str:
+        """Decision rule applied by predict, independent of how it was fitted."""
+        return self.predict.name if isinstance(self.predict, FittedRule) else "custom"
+
+    @property
     def threshold(self) -> float:
         """Binary threshold. Raises for multiclass."""
         match self.task:
@@ -80,6 +98,8 @@ class OptimizationResult:
         return {
             "task": self.task.value,
             "method": self.method,
+            "rule": self.rule,
+            "comparison": getattr(self.predict, "comparison", None),
             "average": self.average.value,
             "metric": self.metric,
             "n_classes": self.n_classes,
@@ -101,6 +121,7 @@ class OptimizationResult:
         )
         lines = [
             f"{self.task.value} | {self.method} | averaging={self.average.value}",
+            f"Decision rule {self.rule}",
             f"{rule} | {self.metric} scores {scores}",
         ]
         details = self.diagnostics or {}

@@ -25,10 +25,9 @@ Tasks and averages
 Use a vector of positive-class scores for binary classification. For a
 matrix, columns represent classes or labels. Use ``task="multiclass"``
 for mutually exclusive true classes and ``task="multilabel"`` when several
-labels can apply. For one predicted winner, use expected multiclass F1
-with calibrated probabilities or empirical F1 with ``method="coord_ascent"``
-and strict comparison. Empirical independent fits return a binary matrix
-and can select multiple classes, even with multiclass training labels.
+labels can apply. Multiclass prediction returns one class index per row.
+Multilabel prediction returns a binary matrix, even when each row of the
+training labels happens to contain just one positive.
 Specify the task if row sums could make automatic detection ambiguous.
 
 Macro averaging gives each class equal weight. Weighted averaging uses
@@ -50,6 +49,26 @@ of which average you choose.
 This rule assigns 11 units of weight to positives. Their expected true
 positive count is 9.6 and total expected positives are 10.1. F1 is
 ``2 * 9.6 / (11 + 10.1)``. See :doc:`joint_cutoffs` for competition between classes.
+
+Search and prediction
+---------------------
+
+``fit.method`` tells you how the package chose the cutoffs. ``fit.rule``
+tells you how those cutoffs turn new scores into decisions. For example,
+coordinate ascent adjusts one cutoff at a time. In empirical multiclass F1
+the class with the largest margin wins. In expected multiclass F1 the
+highest qualifying probability wins. These rules can disagree.
+
+Suppose probabilities are 0.55, 0.35 and 0.10 and cutoffs are 0.45, 0
+and 0. The first class has the highest eligible probability, but the
+second class has the largest margin (0.35 versus 0.10).
+
+* ``binary_threshold`` and ``per_label`` compare scores with their cutoffs.
+* ``highest_eligible`` selects the largest qualifying probability, falling
+  back to the largest overall. Empirical independent scans use this rule too.
+* ``largest_margin`` maximizes probability minus cutoff.
+* ``minimum_expected_cost`` selects the least costly action given all
+  probabilities and the action costs.
 
 What the result records
 -----------------------

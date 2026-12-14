@@ -5,6 +5,8 @@ import logging
 import numpy as np
 from numpy.typing import ArrayLike, NDArray
 
+from .core import FittedRule
+
 logger = logging.getLogger(__name__)
 
 # ============================================================================
@@ -361,7 +363,7 @@ def make_binary_predictor(threshold: float, comparison: str = ">"):
         p = normalize_binary_probabilities(np.asarray(probs))
         return apply_threshold(p, threshold, comparison)
 
-    return predict
+    return FittedRule("binary_threshold", predict, comparison)
 
 
 def make_multiclass_predictor(thresholds: np.ndarray, comparison: str = ">"):
@@ -383,9 +385,35 @@ def make_multiclass_predictor(thresholds: np.ndarray, comparison: str = ">"):
         p = np.asarray(probs)
         if p.ndim != 2:
             raise ValueError("Multiclass requires 2D probabilities")
+        if p.shape[1] != len(thresholds_arr):
+            raise ValueError(
+                f"Expected {len(thresholds_arr)} classes, got {p.shape[1]}"
+            )
         return apply_thresholds_multiclass(p, thresholds_arr, comparison)
 
-    return predict
+    return FittedRule("highest_eligible", predict, comparison)
+
+
+def make_label_predictor(thresholds: np.ndarray, comparison: str):
+    """Apply a separate cutoff to each label.
+
+    Args:
+        thresholds: One cutoff per label.
+        comparison: Strict or inclusive comparison.
+
+    Returns:
+        A rule returning one binary decision per row and label.
+    """
+
+    def predict(probs):
+        p = np.asarray(probs, dtype=float)
+        if p.ndim != 2 or p.shape[1] != len(thresholds):
+            raise ValueError(
+                f"Expected probabilities shape (n_samples, {len(thresholds)})"
+            )
+        return apply_threshold(p, thresholds[None, :], comparison)
+
+    return FittedRule("per_label", predict, comparison)
 
 
 def make_margin_predictor(thresholds: np.ndarray):
@@ -406,10 +434,14 @@ def make_margin_predictor(thresholds: np.ndarray):
         p = np.asarray(probs, dtype=np.float64)
         if p.ndim != 2:
             raise ValueError("Multiclass requires 2D probabilities")
+        if p.shape[1] != len(thresholds_arr):
+            raise ValueError(
+                f"Expected {len(thresholds_arr)} classes, got {p.shape[1]}"
+            )
         margins = p - thresholds_arr[None, :]
         return np.argmax(margins, axis=1).astype(np.int32)
 
-    return predict
+    return FittedRule("largest_margin", predict)
 
 
 # ============================================================================

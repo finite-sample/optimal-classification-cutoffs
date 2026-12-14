@@ -16,6 +16,19 @@ from optimal_cutoffs.metrics_core import (
 )
 
 
+def winners(p, eligible):
+    """Select one class using a direct row loop, including first-index ties."""
+    return np.array(
+        [
+            max(
+                [j for j, ok in enumerate(mask) if ok] or range(len(row)),
+                key=row.__getitem__,
+            )
+            for row, mask in zip(p, eligible, strict=True)
+        ]
+    )
+
+
 def multiclass_confusion_matrices_at_thresholds(
     y_true, y_prob, thresholds, sample_weight=None, comparison=">="
 ):
@@ -184,9 +197,7 @@ class TestCoreInvariants:
             # Allow small tolerance outside [0,1] for boundary conditions and
             # tie-breaking
             tolerance = 1e-9
-            assert -tolerance <= threshold <= 1 + tolerance, (
-                f"Threshold {threshold} out of bounds for {metric}"
-            )
+            assert -tolerance <= threshold <= 1 + tolerance, metric
 
     @given(matched_labels_and_probabilities())
     @settings(max_examples=30)
@@ -206,9 +217,7 @@ class TestCoreInvariants:
             thresholds.append(threshold)
 
         # All results should be identical
-        assert all(abs(t - thresholds[0]) < 1e-12 for t in thresholds), (
-            f"Non-deterministic results: {thresholds}"
-        )
+        assert all(abs(t - thresholds[0]) < 1e-12 for t in thresholds), f"{thresholds}"
 
     @given(matched_labels_and_probabilities(min_size=4, max_size=30))
     @settings(max_examples=30)
@@ -467,7 +476,7 @@ class TestMulticlassPropertyBased:
     @given(matched_multiclass_data(n_classes=3, min_size=15, max_size=25))
     @settings(max_examples=15)
     def test_multiclass_ovr_independence(self, data):
-        """OvR cutoffs and predictions agree with separate binary fits."""
+        """Binary fits select eligibility and probability resolves competition."""
         labels, probabilities = data
         result = optimize_thresholds(
             labels, probabilities, metric="f1", method="independent"
@@ -481,8 +490,14 @@ class TestMulticlassPropertyBased:
         )
         np.testing.assert_array_equal(
             result.predict(probabilities),
-            np.column_stack(
-                [fit.predict(probabilities[:, k]) for k, fit in enumerate(individual)]
+            winners(
+                probabilities,
+                np.column_stack(
+                    [
+                        fit.predict(probabilities[:, k])
+                        for k, fit in enumerate(individual)
+                    ]
+                ),
             ),
         )
 
@@ -555,7 +570,8 @@ class TestMulticlassPropertyBased:
             )
             at_and_around = np.vstack([probabilities, result.thresholds])
             np.testing.assert_array_equal(
-                result.predict(at_and_around), compare(at_and_around, result.thresholds)
+                result.predict(at_and_around),
+                winners(at_and_around, compare(at_and_around, result.thresholds)),
             )
 
 
@@ -574,7 +590,16 @@ class TestMulticlassMathematicalProperties:
             labels, probabilities, result.thresholds, comparison=">"
         )
         per_class = multiclass_metric_ovr(cms, "f1", "none")
-        np.testing.assert_allclose(result.score, np.mean(per_class))
+        np.testing.assert_allclose(
+            result.score,
+            f1_score(
+                labels,
+                winners(probabilities, probabilities > result.thresholds),
+                labels=np.arange(3),
+                average="macro",
+                zero_division=0,
+            ),
+        )
         assert multiclass_metric_ovr(cms, "f1", "macro") == pytest.approx(
             np.mean(per_class)
         )
@@ -594,7 +619,7 @@ class TestMulticlassMathematicalProperties:
         result = optimize_thresholds(
             labels, probabilities, metric="precision", method="independent"
         )
-        for k, selected in enumerate(result.predict(probabilities).T):
+        for k, selected in enumerate((probabilities > result.thresholds).T):
             scores = probabilities[:, k]
             positives = labels == k
             counts = np.count_nonzero
@@ -798,9 +823,8 @@ class TestPerformanceProperties:
         assert time_gte < 1.0, f"'>=' comparison too slow: {time_gte:.4f}s"
 
         # Times should be similar (within factor of 2)
-        assert abs(time_gt - time_gte) < max(time_gt, time_gte), (
-            f"Performance difference too large: {time_gt:.4f}s vs {time_gte:.4f}s"
-        )
+        difference = abs(time_gt - time_gte)
+        assert difference < max(time_gt, time_gte), (time_gt, time_gte)
 
         # Results should be valid
         assert np.nextafter(0.0, -np.inf) <= threshold_gt <= np.nextafter(1.0, np.inf)

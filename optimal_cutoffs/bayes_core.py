@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING, Self
 
 import numpy as np
 
-from .core import Average, OptimizationResult, Task, binary_decision
+from .core import Average, FittedRule, OptimizationResult, Task, binary_decision
 
 if TYPE_CHECKING:
     from numpy.typing import NDArray
@@ -446,7 +446,10 @@ def bayes_optimal_decisions(
     return OptimizationResult(
         thresholds=np.array([], dtype=float),
         scores=scores,
-        predict=predict_bayes_decisions,
+        predict=FittedRule(
+            "minimum_expected_cost" if minimizing else "maximum_expected_utility",
+            predict_bayes_decisions,
+        ),
         task=Task.MULTICLASS,
         method="bayes",
         average=Average.NONE,
@@ -585,7 +588,10 @@ def bayes_thresholds_from_costs(
     return OptimizationResult(
         thresholds=thresholds,
         scores=scores,
-        predict=predict_multiclass_bayes,
+        predict=FittedRule(
+            "weighted_margin" if use_weighted_margin else "positive_margin",
+            predict_multiclass_bayes,
+        ),
         task=Task.MULTICLASS,
         method="bayes_margin" if use_weighted_margin else "unweighted_margin",
         average=Average.NONE,

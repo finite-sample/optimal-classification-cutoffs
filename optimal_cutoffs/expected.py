@@ -299,8 +299,8 @@ def expected_fbeta(
 ) -> OptimizationResult:
     """Optimize expected counts per label or pooled across all labels."""
     from .validation import (
-        apply_threshold,
         get_sample_weights,
+        make_label_predictor,
         make_multiclass_predictor,
     )
 
@@ -375,15 +375,12 @@ def expected_fbeta(
                 method,
             )
 
-    def predict_labels(probs):
-        return apply_threshold(probs, thresholds, comparison)
-
     if task == Task.MULTICLASS:
         predict = make_multiclass_predictor(thresholds, comparison)
         chosen = predict(p)[:, None] == np.arange(k)
         notes.append("Scores use final single-class predictions.")
     else:
-        predict = predict_labels
+        predict = make_label_predictor(thresholds, comparison)
         chosen = predict(p)
 
     # Single-class assignment can change the optimized binary decisions.

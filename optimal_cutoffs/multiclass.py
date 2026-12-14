@@ -4,7 +4,7 @@ This module implements threshold optimization for multi-class classification
 where we have K mutually exclusive classes and must predict exactly one class.
 
 Key approaches:
-1. OvR Independent: Treat each class as independent binary (multi-label style)
+1. OvR Independent: Treat each class as independent binary, then select one winner
 2. Margin Rule: Use argmax(p_j - τ_j) for coupled single-label predictions
 3. Micro averaging: Single threshold applied to all classes
 
@@ -39,11 +39,9 @@ def optimize_ovr_independent(
     """Optimize multiclass metrics using independent per-class thresholds (OvR).
 
     Treats each class as an independent binary problem (class vs rest).
-    This does NOT enforce single-label predictions - can predict 0, 1, or
-    multiple classes. Use this for macro-averaged metrics when you want
-    exact optimization per class.
-
-    Decision rule: ŷ_j = 1 if p_j ≥ τ_j (independent for each class)
+    The highest probability among qualifying classes wins. If no class
+    qualifies, the highest probability overall wins. The reported score
+    evaluates these single winners. Use multilabel for separate decisions.
 
     Args:
         y_true: True class labels in {0, 1, ..., K-1}. Shape: (n_samples,).
@@ -65,7 +63,7 @@ def optimize_ovr_independent(
         >>> y_true = [0, 1, 2, 0, 1]
         >>> y_score = [[0.7, 0.2, 0.1], [0.1, 0.8, 0.1], [0.1, 0.1, 0.8], ...]
         >>> result = optimize_ovr_independent(y_true, y_score, metric="f1")
-        >>> predictions = result.predict(y_score)  # Can predict multiple classes
+        >>> predictions = result.predict(y_score)  # One winner per row
     """
     from .binary import optimize_metric_binary
 
@@ -81,7 +79,6 @@ def optimize_ovr_independent(
 
     # Optimize each class vs rest independently
     optimal_thresholds = np.zeros(n_classes, dtype=np.float64)
-    optimal_scores = np.zeros(n_classes, dtype=np.float64)
 
     for k in range(n_classes):
         # Create binary problem: class k vs rest
@@ -100,29 +97,18 @@ def optimize_ovr_independent(
         )
 
         optimal_thresholds[k] = result_k.thresholds[0]
-        optimal_scores[k] = result_k.scores[0]
 
-    class_weights = (
-        np.bincount(y_true, weights=sample_weight, minlength=n_classes)
-        if average == "weighted"
-        else None
+    from .metrics_core import compute_multiclass_metrics_from_labels
+    from .validation import make_multiclass_predictor
+
+    predict = make_multiclass_predictor(optimal_thresholds, comparison)
+    score = compute_multiclass_metrics_from_labels(
+        y_true, predict(y_score), metric, average, sample_weight, n_classes
     )
-    average_score = np.average(optimal_scores, weights=class_weights)
-
-    from .validation import apply_threshold
-
-    def predict_multiclass_independent(probs: ArrayLike) -> np.ndarray:
-        """Independent per-class predictions (can predict multiple classes)."""
-        p = np.asarray(probs, dtype=np.float64)
-        if p.ndim != 2 or p.shape[1] != n_classes:
-            raise ValueError(f"Expected probabilities shape (n_samples, {n_classes})")
-
-        return apply_threshold(p, optimal_thresholds[None, :], comparison)
-
     return OptimizationResult(
         thresholds=optimal_thresholds,
-        scores=np.array([average_score], dtype=np.float64),
-        predict=predict_multiclass_independent,
+        scores=np.atleast_1d(score),
+        predict=predict,
         task=Task.MULTICLASS,
         average=Average(average),
         metric=f"{average}_{metric}_ovr_independent",

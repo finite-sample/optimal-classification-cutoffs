@@ -61,7 +61,9 @@ def optimize_thresholds(
         method: For expected multiclass macro or support-weighted F-beta,
             "auto" enumerates small cutoff grids and uses coordinate ascent on
             larger ones. "exact" requires enumeration, "coord_ascent" forces
-            local search and "independent" retains one-vs-rest cutoffs.
+            local search and "independent" fits one-vs-rest cutoffs. Multiclass
+            prediction always returns one winner. Check result.rule for the
+            decision rule and result.method for the fitting strategy.
         mode: "empirical" uses labels. "expected" optimizes F-beta from expected
             counts. "bayes" uses a utility or class costs. The latter two assume
             calibrated probabilities. Binary utility also overrides empirical F1.
@@ -447,6 +449,7 @@ def _optimize_multiclass(
             return optimize_ovr_independent(
                 y_true,
                 y_score,
+                method="auto" if method == "independent" else method,
                 metric=metric,
                 average=class_average,
                 sample_weight=sample_weight,

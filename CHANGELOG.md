@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **Breaking change** — empirical independent multiclass fits now predict
+  one class per row. The highest qualifying probability wins, with the
+  highest overall as fallback. Scores evaluate the winners. For separate
+  binary decisions, supply an indicator matrix and `task="multilabel"`.
+- Results identify the fitted decision with `rule` separately from `method`.
+  Empirical multiclass scans now forward explicit binary search methods.
+- Nested cross-validation uses inner splits to compare tuning against
+  0.5 for binary and multilabel tasks or the highest probability for
+  multiclass. Ties favor the fixed rule. Use `cross_validate` to evaluate
+  tuning alone as the previous wrapper did.
+
 ## [3.1.0] - 2026-12-13
 
 ### Changed

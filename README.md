@@ -86,6 +86,6 @@ With calibrated binary probabilities and equal error costs, 0.5 minimizes expect
 
 ## Inspect a result
 
-Both functions return an `OptimizationResult`. Use `predict()` to apply the rule, `summary()` for a readable report and `to_dict()` for a record of the fit. The dictionary omits the prediction function. Check `metric` before comparing scores. Lower expected cost is better, while higher F1 or expected utility is better.
+Both functions return an `OptimizationResult`. Use `predict()` to apply the rule, `summary()` for a readable report and `to_dict()` for a record of the fit. The dictionary omits the prediction function. Check `fit.method` for the search and `fit.rule` for the prediction rule. Multiclass prediction always returns one winner, including after independent scans. Check `metric` before comparing scores. Lower expected cost is better, while higher F1 or expected utility is better.
 
 See the [user guide](https://finite-sample.github.io/optimal-classification-cutoffs/user_guide.html) for weights, cross-validation and API organization, and the [change log](https://github.com/finite-sample/optimal-classification-cutoffs/blob/master/CHANGELOG.md) for changes to reported scores.

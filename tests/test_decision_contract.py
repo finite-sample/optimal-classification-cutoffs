@@ -236,7 +236,7 @@ def test_expected_helper_accepts_list_labels():
 
 @pytest.mark.parametrize("metric", ["precision", "accuracy", "f1"])
 @pytest.mark.parametrize("size", [3, 6])
-def test_independent_multiclass_cv_scores_indicator_columns(metric, size):
+def test_independent_multiclass_cv_scores_one_winner(metric, size):
     from sklearn.metrics import accuracy_score, f1_score, precision_score
     from sklearn.model_selection import PredefinedSplit
 
@@ -248,12 +248,14 @@ def test_independent_multiclass_cv_scores_indicator_columns(metric, size):
     options = {"metric": metric, "comparison": ">="}
     rule = optimize_thresholds(y[:-size], p[:-size], **options)
     pred = rule.predict(p[-size:])
-    truth = np.eye(3)[y[-size:]]
+    assert pred.shape == (size,)
     scorer = {"precision": precision_score, "accuracy": accuracy_score, "f1": f1_score}
-    extra = {} if metric == "accuracy" else {"zero_division": 0}
-    expected = np.mean(
-        [scorer[metric](truth[:, j], pred[:, j], **extra) for j in range(3)]
+    extra = (
+        {}
+        if metric == "accuracy"
+        else {"average": "macro", "labels": np.arange(3), "zero_division": 0}
     )
+    expected = scorer[metric](y[-size:], pred, **extra)
     split = PredefinedSplit([-1] * (9 - size) + [0] * size)
     _, scores = cv.cross_validate(y, p, cv=split, **options)
     assert scores[0] == pytest.approx(expected)

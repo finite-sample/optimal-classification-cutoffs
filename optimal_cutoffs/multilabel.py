@@ -17,6 +17,7 @@ from typing import TYPE_CHECKING
 import numpy as np
 
 from .core import OptimizationResult, Task
+from .validation import make_label_predictor
 
 if TYPE_CHECKING:
     from numpy.typing import ArrayLike
@@ -113,20 +114,10 @@ def optimize_macro_multilabel(
     # Macro average score
     macro_score = np.mean(optimal_scores)
 
-    def predict_multilabel(probs: ArrayLike) -> np.ndarray:
-        """Predict using per-label thresholds (independent decisions)."""
-        from .validation import apply_threshold
-
-        p = np.asarray(probs, dtype=np.float64)
-        if p.ndim != 2 or p.shape[1] != n_labels:
-            raise ValueError(f"Expected probabilities shape (n_samples, {n_labels})")
-
-        return apply_threshold(p, optimal_thresholds[None, :], comparison)
-
     return OptimizationResult(
         thresholds=optimal_thresholds,
         scores=np.array([macro_score], dtype=np.float64),
-        predict=predict_multilabel,
+        predict=make_label_predictor(optimal_thresholds, comparison),
         task=Task.MULTILABEL,
         metric=f"macro_{metric}",
         n_classes=n_labels,
@@ -248,20 +239,10 @@ def optimize_micro_multilabel(
         if not improved:
             break
 
-    def predict_multilabel_micro(probs: ArrayLike) -> np.ndarray:
-        """Predict using micro-optimized thresholds."""
-        from .validation import apply_threshold
-
-        p = np.asarray(probs, dtype=np.float64)
-        if p.ndim != 2 or p.shape[1] != n_labels:
-            raise ValueError(f"Expected probabilities shape (n_samples, {n_labels})")
-
-        return apply_threshold(p, thresholds[None, :], comparison)
-
     return OptimizationResult(
         thresholds=thresholds,
         scores=np.array([best_score]),
-        predict=predict_multilabel_micro,
+        predict=make_label_predictor(thresholds, comparison),
         task=Task.MULTILABEL,
         metric=f"micro_{metric}",
         n_classes=n_labels,
