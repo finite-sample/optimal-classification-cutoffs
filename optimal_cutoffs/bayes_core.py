@@ -546,9 +546,11 @@ def bayes_thresholds_from_costs(
     if np.any(scale == 0):
         raise ValueError("All |fp_cost| + |fn_cost| must be > 0")
 
-    # Halve only pairs at risk of overflow, preserving ordinary cutoffs bit for bit.
-    factor = np.where(scale > np.finfo(float).max / 2, 0.5, 1.0)
-    thresholds = (factor * fp_abs) / (factor * fp_abs + factor * fn_abs)
+    # Scale all margins together to preserve their ordering and first-class ties.
+    factor = 0.5 if np.any(scale > np.finfo(float).max / 2) else 1.0
+    scaled_fp = factor * fp_abs
+    totals = scaled_fp + factor * fn_abs
+    thresholds = scaled_fp / totals
     n_classes = len(thresholds)
 
     def predict_multiclass_bayes(probs):
@@ -559,8 +561,7 @@ def bayes_thresholds_from_costs(
             raise ValueError(f"Expected {n_classes} classes, got {p.shape[1]}")
 
         if use_weighted_margin:
-            # Multiplying before adding avoids overflow in the sum of the costs.
-            weighted_scores = p * fn_abs - (1 - p) * fp_abs
+            weighted_scores = p * totals - scaled_fp
             predictions = np.argmax(weighted_scores, axis=1).astype(np.int32)
         else:
             # Unweighted margin (only optimal when all cost totals are equal)

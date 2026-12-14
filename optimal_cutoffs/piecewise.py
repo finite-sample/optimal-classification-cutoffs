@@ -15,7 +15,7 @@ Notes on `require_proba`:
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any, Literal
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
@@ -105,14 +105,6 @@ def _compute_threshold_midpoint(
     return inc if inclusive else exc
 
 
-def _realized_k(p_sorted: Array, threshold: float, inclusive: bool) -> int:
-    """Count positives among p_sorted (descending) at a threshold and comparison."""
-    q = -p_sorted
-    t = -threshold
-    side: Literal["left", "right"] = "right" if inclusive else "left"
-    return int(np.searchsorted(q, t, side=side))
-
-
 def optimal_threshold_sortscan(
     y_true: Array,
     y_score: Array,
@@ -173,14 +165,11 @@ def optimal_threshold_sortscan(
     n = y.shape[0]
     weights = get_sample_weights(sample_weight, n)
 
-    # A row with zero mass cannot define either endpoint of a cutoff interval.
-    if sample_weight is not None:
-        active = weights > 0
-        y, p, weights = y[active], p[active], weights[active]
-        n = len(y)
-
-    # 2) Sort once by descending score (stable)
+    # Only positive mass defines the cutoff. Report decisions on every row.
     order = np.argsort(-p, kind="mergesort")
+    if sample_weight is not None:
+        order = order[weights[order] > 0]
+        n = len(order)
     y_sorted = y[order]
     p_sorted = p[order]
     w_sorted = weights[order]
@@ -215,7 +204,7 @@ def optimal_threshold_sortscan(
     )
     score_actual = _evaluate_metric_scalar_efficient(metric_fn, tp, tn, fp, fn)
 
-    k_real = _realized_k(p_sorted, threshold, inclusive)
+    k_real = int(pred_labels.sum())
 
     diagnostics = {
         "direction": "maximize" if maximize else "minimize",

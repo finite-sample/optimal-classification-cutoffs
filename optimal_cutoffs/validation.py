@@ -200,7 +200,11 @@ def validate_weights(weights: ArrayLike, n_samples: int) -> NDArray[np.float64]:
     if np.any(arr < 0):
         raise ValueError("Sample weights must be non-negative")
 
-    if np.sum(arr) == 0:
+    with np.errstate(over="ignore"):
+        total = arr.sum()
+    if not np.isfinite(total):
+        raise ValueError("Sample weight total must be finite. Rescale the weights.")
+    if total == 0:
         raise ValueError("Sample weights sum to zero")
 
     return arr

@@ -61,3 +61,11 @@ def test_zero_weight_cannot_move_cutoff(comparison):
     assert fit.threshold == pytest.approx(0.5)
     np.testing.assert_array_equal(fit.predict([0.6]), [1])
     assert fit.diagnostics["k_realized"] == 2
+
+
+def test_direct_scan_counts_predictions_even_on_zero_weight_rows():
+    from optimal_cutoffs.algorithms import exact_f1
+
+    p = [0.1, 0.9, 0.85]
+    fit = exact_f1([0, 1, 0], p, sample_weight=[1, 1, 0])
+    assert fit.diagnostics["k_realized"] == fit.predict(p).sum() == 2
