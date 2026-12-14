@@ -1,13 +1,7 @@
-"""Expected metric optimization under calibration assumption.
+"""Optimize expected metrics under calibrated probabilities.
 
-This module implements expected threshold optimization using Dinkelbach's algorithm.
-Under the calibration assumption, expected metrics can be optimized exactly by
-finding optimal thresholds on calibrated probabilities.
-
-Key simplifications:
-- Single Dinkelbach implementation for all metrics
-- Direct computation instead of coefficient abstraction
-- Clear separation: core algorithm vs metrics vs multiclass
+F-beta uses a single sorted scan over attainable decisions. Other ratios
+can use the general Dinkelbach optimizer.
 """
 
 from __future__ import annotations
@@ -17,7 +11,8 @@ from typing import TYPE_CHECKING, Any, Literal
 
 import numpy as np
 
-from .core import OptimizationResult, Task
+from .core import Average, OptimizationResult, Task, binary_decision
+from .metrics_core import fbeta_from_counts
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -152,172 +147,45 @@ def dinkelbach_expected_fbeta_binary(
         y_score: Calibrated probabilities for positive class. Shape: (n,).
         beta: F-beta parameter
         sample_weight: Sample weights. Shape: (n,). Optional.
-        comparison: Comparison operator (kept for backward compatibility)
+        comparison: Positive decision rule, ">" or ">=".
 
     Returns:
         Optimization result with threshold, score, and predict function
 
-    Raises:
-        ValueError: If probabilities fall outside [0, 1] or weights are negative.
     """
-    # Step 1: Setup and validation
-    from .validation import get_sample_weights
+    from .validation import (
+        get_sample_weights,
+        normalize_binary_probabilities,
+        validate_probabilities,
+    )
 
-    p = np.asarray(y_score, dtype=np.float64)
-    n = len(p)
-    w = get_sample_weights(sample_weight, n)
+    p = validate_probabilities(
+        normalize_binary_probabilities(np.asarray(y_score)), binary=True
+    )
+    w = get_sample_weights(sample_weight, len(p))
 
-    # Validate inputs
-    if not np.all((p >= 0) & (p <= 1)):
-        raise ValueError("Probabilities must be in [0, 1]")
-    if np.any(w < 0):
-        raise ValueError("Weights must be non-negative")
-
-    # Step 2: Sort probabilities and weights together
-    sort_idx = np.argsort(p)
-    p_sorted = p[sort_idx]
-    w_sorted = w[sort_idx]
-
-    # Step 3: Pre-compute cumulative sums for O(1) metric evaluation
-    wp_sorted = w_sorted * p_sorted
-    w1mp_sorted = w_sorted * (1 - p_sorted)
-
-    # Cumulative sums from right (for p > threshold)
-    cumsum_wp_right = np.zeros(n + 1)
-    cumsum_w1mp_right = np.zeros(n + 1)
-
-    cumsum_wp_right[:-1] = np.cumsum(wp_sorted[::-1])[::-1]
-    cumsum_w1mp_right[:-1] = np.cumsum(w1mp_sorted[::-1])[::-1]
-
-    # Cumulative sums from left (for p <= threshold)
-    cumsum_wp_left = np.zeros(n + 1)
-    cumsum_wp_left[1:] = np.cumsum(wp_sorted)
-
-    # Step 4: Define efficient metric functions using cumulative sums
-    def compute_fbeta_at_index(idx: int) -> tuple[float, float]:
-        """Compute F-beta numerator and denominator at threshold index."""
-        # For threshold at p_sorted[idx], we predict positive for p > p_sorted[idx]
-
-        # Expected TP: sum of p*w for p > threshold
-        expected_tp = cumsum_wp_right[idx + 1]
-
-        # Expected FP: sum of (1-p)*w for p > threshold
-        expected_fp = cumsum_w1mp_right[idx + 1]
-
-        # Expected FN: sum of p*w for p <= threshold
-        expected_fn = cumsum_wp_left[idx + 1]
-
-        beta2 = beta**2
-        numerator = (1 + beta2) * expected_tp
-        denominator = (1 + beta2) * expected_tp + expected_fp + beta2 * expected_fn
-
-        return numerator, denominator
-
-    # Step 5: Dinkelbach iterations with efficient evaluation
-    lambda_val = 0.5
-    new_lambda = lambda_val
-    max_iter = 100
-    tol = 1e-12
-    converged = False
-    den = 1.0
-    best_threshold = 0.5
-    best_score = 0.0
-
-    # Get unique threshold candidates (including edge cases)
-    unique_p, unique_idx = np.unique(p_sorted, return_index=True)
-    # Add threshold at endpoints for completeness
-    threshold_indices = [*list(unique_idx), n]
-    if len(unique_p) == 0 or unique_p[0] > 0:
-        threshold_indices = [-1, *threshold_indices]
-
-    for iteration in range(max_iter):
-        best_threshold = 0.5
-        best_value = -np.inf
-        best_score = 0.0
-
-        # Evaluate objective at each unique threshold
-        for idx in threshold_indices:
-            if idx == -1:
-                # Threshold = 0 (everything predicted positive)
-                threshold = 0.0
-                num = cumsum_wp_right[0]
-                den = cumsum_wp_right[0] + cumsum_w1mp_right[0]
-            elif idx == n:
-                # Threshold = 1 (nothing predicted positive)
-                threshold = 1.0
-                num, den = 0.0, cumsum_wp_left[n]
-                if den == 0:
-                    den = 1.0  # Avoid division by zero
-            else:
-                threshold = p_sorted[idx]
-                num, den = compute_fbeta_at_index(idx)
-
-            # Objective: maximize num - lambda * den
-            obj_value = num - lambda_val * den
-
-            if obj_value > best_value:
-                best_value = obj_value
-                best_threshold = threshold
-                best_score = num / den if den > 0 else 0.0
-
-        # Update lambda
-        if best_threshold == 0.0:
-            idx = -1
-        elif best_threshold == 1.0:
-            idx = n
-        else:
-            idx = int(np.searchsorted(p_sorted, best_threshold, side="right")) - 1
-
-        if idx == -1:
-            num = cumsum_wp_right[0]
-            den = cumsum_wp_right[0] + cumsum_w1mp_right[0]
-        elif idx == n:
-            num, den = 0.0, cumsum_wp_left[n]
-            if den == 0:
-                den = 1.0
-        else:
-            num, den = compute_fbeta_at_index(idx)
-
-        if den == 0:
-            logger.warning(
-                "Dinkelbach expected F-beta optimization terminated early due to zero "
-                "denominator "
-                "(numerical instability) at iteration %d",
-                iteration + 1,
-            )
-            break
-
-        new_lambda = num / den if den > 0 else 0.0
-
-        if abs(new_lambda - lambda_val) < tol:
-            converged = True
-            break
-
-        lambda_val = new_lambda
-
-    if not converged and den != 0:
-        final_tolerance = abs(new_lambda - lambda_val)
-        logger.warning(
-            "Dinkelbach expected F-beta optimization did not converge within %d "
-            "iterations. "
-            "Final tolerance: %.2e, target: %.2e",
-            max_iter,
-            final_tolerance,
-            tol,
-        )
-
-    best_threshold_float = float(best_threshold)
-    best_score_float = float(best_score)
-
-    from .validation import make_binary_predictor
-
-    return OptimizationResult(
-        thresholds=np.array([best_threshold_float]),
-        scores=np.array([best_score_float]),
-        predict=make_binary_predictor(best_threshold_float, comparison),
-        task=Task.BINARY,
-        metric=f"expected_f{beta}",
-        n_classes=2,
+    # A threshold cannot split equal scores. Ignore zero mass when choosing
+    # the boundary so an irrelevant observation cannot move the decision rule.
+    active = np.flatnonzero(w > 0)
+    order = active[np.argsort(p[active])[::-1]]
+    values, weights = p[order], w[order]
+    ends = np.flatnonzero(np.r_[values[:-1] != values[1:], True])
+    true_positive = np.cumsum(values * weights)[ends]
+    positive = np.cumsum(weights)[ends]
+    scores = fbeta_from_counts(true_positive, positive, true_positive[-1], beta)
+    best = int(np.argmax(scores))
+    last = int(ends[best])
+    if comparison == ">=":
+        threshold = values[last]
+    else:
+        threshold = values[last + 1] if last + 1 < len(values) else 0.0
+    return binary_decision(
+        threshold=float(threshold),
+        score=float(scores[best]),
+        comparison=comparison,
+        method="expected_sort_scan",
+        metric=f"expected_f{beta:g}",
+        notes=["Expected F-beta uses expected counts under calibrated probabilities."],
     )
 
 
@@ -399,80 +267,109 @@ def dinkelbach_expected_fbeta_multilabel(
             - "macro": Per-class thresholds, unweighted mean
             - "micro": Single global threshold
             - "weighted": Per-class thresholds, weighted by true class frequencies
-        y_true: True class labels. Required when average="weighted" to compute class
-            frequencies.
-            Should contain integer class indices from 0 to n_classes-1. Shape:
-            (n_samples,). Optional.
-        comparison: Comparison operator (kept for backward compatibility)
+        y_true: Optional true labels for weighted averaging. Without labels, class
+            weights use expected counts. Supply class indices or a label matrix.
+        comparison: Positive decision rule, ">" or ">=".
 
     Returns:
         Results with 'thresholds' and 'score' keys
 
-    Raises:
-        ValueError: If probabilities are not 2D, or weighted averaging is asked
-                    for without true labels to derive class frequencies from.
     """
-    P = np.asarray(y_score, dtype=np.float64)
+    return expected_fbeta(
+        y_score,
+        task=Task.MULTILABEL,
+        average=Average(average),
+        beta=beta,
+        sample_weight=sample_weight,
+        comparison=comparison,
+        y_true=y_true,
+    )
 
-    if P.ndim != 2:
-        raise ValueError(f"Expected 2D probabilities, got shape {P.shape}")
 
-    _n_samples, n_classes = P.shape
+def expected_fbeta(
+    y_score: np.ndarray,
+    *,
+    task: Task,
+    average: Average,
+    beta: float = 1.0,
+    sample_weight: np.ndarray | None = None,
+    comparison: str = ">",
+    y_true: np.ndarray | None = None,
+) -> OptimizationResult:
+    """Optimize expected counts per label or pooled across all labels."""
+    from .validation import (
+        apply_threshold,
+        get_sample_weights,
+        make_multiclass_predictor,
+    )
 
-    if average == "micro":
-        # Flatten all probabilities into single binary problem
-        p_flat = P.ravel()
-
-        if sample_weight is not None:
-            # Repeat weights for each class
-            w_flat = np.repeat(sample_weight, n_classes)
-        else:
-            w_flat = None
-
-        result = dinkelbach_expected_fbeta_binary(p_flat, beta, w_flat, comparison)
-        threshold = result.threshold
-        score = result.score
-
-        from .validation import make_multiclass_predictor
-
-        thresholds_arr = np.full(n_classes, threshold)
-        return OptimizationResult(
-            thresholds=thresholds_arr,
-            scores=np.full(n_classes, score),
-            predict=make_multiclass_predictor(thresholds_arr, comparison),
-            task=Task.MULTICLASS,
-            metric=f"expected_f{beta}",
-            n_classes=n_classes,
+    if task == Task.BINARY:
+        return dinkelbach_expected_fbeta_binary(
+            y_score, beta, sample_weight, comparison
         )
 
-    # macro or weighted
-    # Optimize per-class thresholds
-    thresholds = np.zeros(n_classes)
-    scores = np.zeros(n_classes)
-
-    for k in range(n_classes):
-        result = dinkelbach_expected_fbeta_binary(
-            P[:, k], beta, sample_weight, comparison
+    p = np.asarray(y_score, dtype=float)
+    if p.ndim != 2 or not p.size:
+        raise ValueError("Expected a nonempty 2D probability matrix")
+    n, k = p.shape
+    weights = get_sample_weights(sample_weight, n)
+    notes = ["Expected F-beta uses expected counts under calibrated probabilities."]
+    if average == Average.MICRO:
+        fit = dinkelbach_expected_fbeta_binary(
+            p.ravel(), beta, np.repeat(weights, k), comparison
         )
-        thresholds[k] = result.threshold
-        scores[k] = result.score
+        thresholds = np.full(k, fit.threshold)
+    else:
+        fits = [
+            dinkelbach_expected_fbeta_binary(column, beta, weights, comparison)
+            for column in p.T
+        ]
+        thresholds = np.array([fit.threshold for fit in fits])
 
-    # Note: Previous avg_score calculation removed as it was unused
-    # Validate weighted averaging requirements
-    if average == "weighted" and y_true is None:
-        raise ValueError(
-            "Weighted averaging requires true_labels to compute class frequencies"
+    def predict_labels(probs):
+        return apply_threshold(probs, thresholds, comparison)
+
+    if task == Task.MULTICLASS:
+        predict = make_multiclass_predictor(thresholds, comparison)
+        chosen = predict(p)[:, None] == np.arange(k)
+        notes.append(
+            "Cutoffs tuned one-vs-rest. Scores use final single-class predictions."
         )
+    else:
+        predict = predict_labels
+        chosen = predict(p)
 
-    from .validation import make_multiclass_predictor
-
+    # Single-class assignment can change the optimized binary decisions.
+    tp = weights @ (p * chosen)
+    predicted = weights @ chosen
+    actual = weights @ p
+    if average == Average.MICRO:
+        scores = np.atleast_1d(
+            fbeta_from_counts(tp.sum(), predicted.sum(), actual.sum(), beta)
+        )
+    else:
+        scores = fbeta_from_counts(tp, predicted, actual, beta)
+        if average == Average.WEIGHTED:
+            if y_true is None:
+                support = actual
+                notes.append("Class weights use expected positive counts.")
+            elif y_true.shape == p.shape:
+                support = weights @ y_true
+            else:
+                support = np.bincount(y_true, weights=weights, minlength=k)
+            if not np.any(support):
+                raise ValueError("Weighted averaging requires positive class support")
+            scores = np.array([np.average(scores, weights=support)])
     return OptimizationResult(
         thresholds=thresholds,
         scores=scores,
-        predict=make_multiclass_predictor(thresholds, comparison),
-        task=Task.MULTICLASS,
-        metric=f"expected_f{beta}",
-        n_classes=n_classes,
+        predict=predict,
+        task=task,
+        method="expected_sort_scan",
+        average=average,
+        metric=f"expected_f{beta:g}",
+        n_classes=k,
+        notes=notes,
     )
 
 
@@ -505,118 +402,40 @@ def expected_optimize_multiclass(
 
     _n_samples, n_classes = P.shape
 
-    # Select metric function
-    # The three branches return different shapes (an OptimizationResult from the
-    # Dinkelbach solver, a (threshold, score) pair from the closed forms), so the
-    # union is declared up front rather than inferred from whichever comes first.
-    metric_fn: Callable[..., OptimizationResult | tuple[float, float]]
     if metric.lower() in {"f1", "fbeta"}:
-        beta = metric_params.get("beta", 1.0)
-
-        def expected_fbeta(p, w):
-            return dinkelbach_expected_fbeta_binary(p, beta, w)
-
-        metric_fn = expected_fbeta
-    elif metric.lower() == "precision":
+        return expected_fbeta(
+            P,
+            task=Task.MULTICLASS,
+            average=Average(average),
+            sample_weight=weights,
+            **metric_params,
+        )
+    if metric.lower() == "precision":
         metric_fn = expected_precision
     elif metric.lower() in {"jaccard", "iou"}:
         metric_fn = expected_jaccard
     else:
         raise ValueError(f"Unsupported metric: {metric}")
 
-    # Handle different averaging strategies
+    from .validation import make_multiclass_predictor
+
     if average == "micro":
-        # Flatten all probabilities into single binary problem
-        p_flat = P.ravel()
-
-        # Repeat weights for each class
-        w_flat = np.repeat(weights, n_classes) if weights is not None else None
-
-        result_micro = metric_fn(p_flat, w_flat)
-        if isinstance(result_micro, OptimizationResult):
-            # For F1/Fbeta metrics
-            threshold = result_micro.threshold
-            score = result_micro.score
-        else:
-            # For precision/jaccard metrics that return tuples
-            threshold, score = result_micro
-
-        # Create prediction function for micro averaging
-        def predict_micro(probs):
-            p = np.asarray(probs)
-            if p.ndim == 2:
-                # Apply same threshold to all classes, predict argmax of those above
-                # threshold
-                above_threshold = p > threshold
-                if np.any(above_threshold, axis=1).all():
-                    masked = np.where(above_threshold, p, -np.inf)
-                    return np.argmax(masked, axis=1)
-                # Fallback to argmax for samples with no class above threshold
-                return np.argmax(p, axis=1)
-            # Binary case
-            return (p > threshold).astype(int)
-
-        return OptimizationResult(
-            thresholds=np.full(n_classes, threshold),
-            scores=np.full(n_classes, score),
-            predict=predict_micro,
-            task=Task.MULTICLASS,
-            metric=f"expected_{metric}",
-            n_classes=n_classes,
-        )
-
-    # macro or weighted
-    # Optimize per-class thresholds
-    thresholds = np.zeros(n_classes)
-    scores = np.zeros(n_classes)
-
-    for k in range(n_classes):
-        result_k = metric_fn(P[:, k], weights)
-        if isinstance(result_k, OptimizationResult):
-            # For F1/Fbeta metrics
-            thresholds[k] = result_k.threshold
-            scores[k] = result_k.score
-        else:
-            # For precision/jaccard metrics that return tuples
-            thresholds[k], scores[k] = result_k
-
-    # Weight by class frequency for weighted average
-    if average == "weighted":
-        # Weight by class frequency
-        if weights is not None:
-            class_weights = np.sum(P * weights[:, None], axis=0)
-        else:
-            class_weights = np.sum(P, axis=0)
-
-        class_weights /= class_weights.sum()
-
-    # Create prediction function for macro/weighted averaging
-    def predict_macro(probs):
-        p = np.asarray(probs)
-        if p.ndim == 2:
-            # Apply per-class thresholds, predict argmax of those above threshold
-            above_threshold = p > thresholds[None, :]
-            has_valid = np.any(above_threshold, axis=1)
-            predictions = np.zeros(p.shape[0], dtype=int)
-
-            # For samples with at least one class above threshold
-            if np.any(has_valid):
-                masked = np.where(above_threshold, p, -np.inf)
-                predictions[has_valid] = np.argmax(masked[has_valid], axis=1)
-
-            # For samples with no class above threshold, use argmax
-            if np.any(~has_valid):
-                predictions[~has_valid] = np.argmax(p[~has_valid], axis=1)
-
-            return predictions
-        # Binary case - use first threshold
-        return (p > thresholds[0]).astype(int)
-
+        flat_weights = np.repeat(weights, n_classes) if weights is not None else None
+        threshold, score = metric_fn(P.ravel(), flat_weights)
+        thresholds = np.full(n_classes, threshold)
+        scores = np.full(n_classes, score)
+    else:
+        thresholds, scores = np.array([metric_fn(col, weights) for col in P.T]).T
+        if average == "weighted":
+            support = np.average(P, axis=0, weights=weights)
+            scores = np.array([np.average(scores, weights=support)])
     return OptimizationResult(
         thresholds=thresholds,
         scores=scores,
-        predict=predict_macro,
+        predict=make_multiclass_predictor(thresholds),
         task=Task.MULTICLASS,
+        average=Average(average),
+        method="dinkelbach",
         metric=f"expected_{metric}",
         n_classes=n_classes,
     )

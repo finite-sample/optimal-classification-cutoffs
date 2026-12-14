@@ -25,6 +25,38 @@ type MetricFunction = Callable[
 ]
 
 
+def fbeta_from_counts(
+    tp: NumericValue, predicted: NumericValue, actual: NumericValue, beta: float
+) -> np.ndarray:
+    """Compute F-beta from positive masses, assigning zero to an empty class.
+
+    Args:
+        tp: True positive mass.
+        predicted: Predicted positive mass.
+        actual: Observed or expected positive mass.
+        beta: Relative emphasis on recall.
+
+    Returns:
+        F-beta for each candidate decision.
+
+    Raises:
+        ValueError: If beta is not finite and positive.
+    """
+    if not np.isfinite(beta) or beta <= 0:
+        raise ValueError("beta must be finite and positive")
+    # Scaling both terms keeps beta squared bounded even for large beta.
+    predicted_factor, actual_factor = (
+        ((1 / beta) ** 2, 1.0) if beta > 1 else (1.0, beta**2)
+    )
+    denominator = predicted_factor * predicted + actual_factor * actual
+    return np.divide(
+        (predicted_factor + actual_factor) * tp,
+        denominator,
+        out=np.zeros_like(denominator, dtype=float),
+        where=denominator > 0,
+    )
+
+
 @dataclass
 class MetricInfo:
     """Complete information about a metric."""

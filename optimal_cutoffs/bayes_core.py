@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING, Self
 
 import numpy as np
 
-from .core import OptimizationResult, Task
+from .core import Average, OptimizationResult, Task, binary_decision
 
 if TYPE_CHECKING:
     from numpy.typing import NDArray
@@ -262,11 +262,16 @@ class BayesOptimal:
         margins = probs - thresholds[None, :]
         return np.argmax(margins, axis=1).astype(np.int32)
 
-    def expected_utility(self, probabilities: NDArray[np.float64]) -> float:
+    def expected_utility(
+        self,
+        probabilities: NDArray[np.float64],
+        sample_weight: NDArray[np.float64] | None = None,
+    ) -> float:
         """Compute expected utility under optimal decisions.
 
         Args:
             probabilities: Probability array
+            sample_weight: Optional nonnegative row weights.
 
         Returns:
             Expected utility per sample
@@ -274,14 +279,17 @@ class BayesOptimal:
         Raises:
             ValueError: If the ARGMAX rule is used without a utility matrix.
         """
+        from .validation import get_sample_weights
+
         probs = np.asarray(probabilities, dtype=np.float64)
+        weights = get_sample_weights(sample_weight, len(probs))
 
         if self.decision_rule == DecisionRule.ARGMAX:
             if not isinstance(self.utility, np.ndarray):
                 raise ValueError("ARGMAX rule requires utility matrix")
             expected = probs @ self.utility.T  # (n, k) @ (k, d) -> (n, d)
             chosen = np.max(expected, axis=1)
-            return float(np.mean(chosen))
+            return float(np.average(chosen, weights=weights))
 
         # Binary (UtilitySpec or 2x2 matrix)
         p = self._extract_binary_p(probs)
@@ -298,7 +306,7 @@ class BayesOptimal:
 
         eu_pos = p * tp + (1 - p) * fp
         eu_neg = p * fn + (1 - p) * tn
-        return float(np.mean(np.maximum(eu_pos, eu_neg)))
+        return float(np.average(np.maximum(eu_pos, eu_neg), weights=weights))
 
 
 # ============================================================================
@@ -334,19 +342,13 @@ def bayes_optimal_threshold(
     optimizer = BayesOptimal(utility)
     threshold = optimizer.compute_threshold()
 
-    # Compute expected utility as "score"
-    # For now, use a placeholder since we need probabilities to compute expected utility
-    expected_utility = 0.0
-
-    from .validation import make_binary_predictor
-
-    return OptimizationResult(
-        thresholds=np.array([threshold]),
-        scores=np.array([expected_utility]),
-        predict=make_binary_predictor(threshold, ">="),
-        task=Task.BINARY,
+    return binary_decision(
+        threshold=threshold,
+        score=None,
+        method="closed_form",
+        comparison=">=",
         metric="expected_utility",
-        n_classes=2,
+        notes=["No probabilities supplied for evaluation."],
     )
 
 
@@ -482,6 +484,8 @@ def bayes_thresholds_from_costs(
     fn_costs: NDArray[np.float64] | list[float],
     *,
     use_weighted_margin: bool = True,
+    probabilities: NDArray[np.float64] | None = None,
+    sample_weight: NDArray[np.float64] | None = None,
 ) -> OptimizationResult:
     """Compute per-class Bayes thresholds from OvR costs (vectorized).
 
@@ -504,6 +508,8 @@ def bayes_thresholds_from_costs(
             rule.
             If False, uses unweighted margin (only optimal when cost totals are equal).
             Defaults to True.
+        probabilities: Optional class probabilities for evaluating expected cost.
+        sample_weight: Row weights for evaluation.
 
     Returns:
         Optimization result with per-class thresholds and Bayes-optimal predict function
@@ -547,9 +553,6 @@ def bayes_thresholds_from_costs(
     thresholds = fp_abs / den
     n_classes = len(thresholds)
 
-    # Compute expected cost as "score" (negative values for costs)
-    expected_costs = -(fp_abs + fn_abs)  # Negative for minimization
-
     # Create prediction function based on margin rule choice
     cost_totals = fp_abs + fn_abs  # (c_j + r_j) for each class
 
@@ -580,11 +583,33 @@ def bayes_thresholds_from_costs(
 
         return predictions
 
+    notes = ["Choose the highest margin, breaking ties by first class."]
+    scores = np.array([], dtype=float)
+    if probabilities is not None:
+        from .validation import get_sample_weights, validate_probabilities
+
+        p = validate_probabilities(probabilities)
+        choices = predict_multiclass_bayes(p)
+        weights = get_sample_weights(sample_weight, len(p))
+        # A wrong choice j costs FP(j) plus FN(true class). Correct choices cost zero.
+        chosen_p = p[np.arange(len(p)), choices]
+        costs = (
+            (1 - chosen_p) * fp_abs[choices] + p @ fn_abs - chosen_p * fn_abs[choices]
+        )
+        scores = np.array([np.average(costs, weights=weights)])
+    elif sample_weight is not None:
+        raise ValueError("Expected cost requires probabilities when weights are given")
+    else:
+        notes.append("No probabilities supplied for evaluation.")
+
     return OptimizationResult(
         thresholds=thresholds,
-        scores=expected_costs,
+        scores=scores,
         predict=predict_multiclass_bayes,
         task=Task.MULTICLASS,
+        method="bayes_margin" if use_weighted_margin else "unweighted_margin",
+        average=Average.NONE,
         metric="expected_cost",
         n_classes=n_classes,
+        notes=notes,
     )

@@ -73,25 +73,101 @@ class OptimizationResult:
     @property
     def score(self) -> float:
         """Summary score (mean for multiclass)."""
-        return float(np.mean(self.scores))
+        return float(np.mean(self.scores)) if self.scores.size else float("nan")
+
+    def to_dict(self) -> dict[str, Any]:
+        """Export decisions and aggregate diagnostics without the predictor."""
+        return {
+            "task": self.task.value,
+            "method": self.method,
+            "average": self.average.value,
+            "metric": self.metric,
+            "n_classes": self.n_classes,
+            "thresholds": self.thresholds.tolist(),
+            "scores": self.scores.tolist(),
+            "score": self.score if self.scores.size else None,
+            "notes": self.notes.copy(),
+            "warnings": self.warnings.copy(),
+            "diagnostics": dict(self.diagnostics or {}),
+        }
+
+    def summary(self) -> str:
+        """Describe the achieved tuning score, selection and any warnings."""
+        scores = str(self.scores) if self.scores.size else "unavailable"
+        lines = [
+            f"{self.task.value} | {self.method} | averaging={self.average.value}",
+            f"Thresholds {self.thresholds} | {self.metric} scores {scores}",
+        ]
+        details = self.diagnostics or {}
+        if "direction" in details and "tie_policy" in details:
+            lines.append(f"Objective {details['direction']} | {details['tie_policy']}")
+        if "inclusive" in details and self.task == Task.BINARY:
+            comparison = ">=" if details["inclusive"] else ">"
+            lines.append(f"Positive if score {comparison} {self.threshold!r}")
+        if "k_realized" in details:
+            total = f" of {details['n_obs']}" if "n_obs" in details else ""
+            lines.append(f"Predicted positives {details['k_realized']}{total}")
+        if "positive_weight" in details:
+            lines.append(
+                f"Positive weight {details['positive_weight']:g} "
+                f"of {details['total_weight']:g}"
+            )
+        if details.get("tie_discrepancy", 0) > 1e-12:
+            lines.append(
+                f"Scan before enforcing ties (order-dependent) "
+                f"{details['score_theoretical']:.6g} | "
+                f"achieved {details['score_actual']:.6g} "
+                "(equal scores must stay together)"
+            )
+        lines.extend(self.notes)
+        lines.extend(f"Warning: {warning}" for warning in self.warnings)
+        return "\n".join(lines)
 
     def __repr__(self) -> str:
         """Clean representation showing what matters."""
+        score = f"{self.score:.3f}" if self.scores.size else "unavailable"
         match self.task:
             case Task.BINARY:
                 return (
                     f"OptimizationResult(threshold={self.threshold:.3f}, "
-                    f"{self.metric}={self.score:.3f})"
+                    f"{self.metric}={score})"
                 )
             case _:
                 return (
-                    f"OptimizationResult(task={self.task.value}, "
-                    f"{self.metric}={self.score:.3f})"
+                    f"OptimizationResult(task={self.task.value}, {self.metric}={score})"
                 )
 
 
+def binary_decision(
+    *,
+    threshold: float,
+    score: float | None,
+    comparison: str,
+    metric: str,
+    method: str,
+    diagnostics: dict[str, Any] | None = None,
+    notes: list[str] | None = None,
+) -> OptimizationResult:
+    """Use one comparison for prediction and reporting."""
+    from .validation import make_binary_predictor
+
+    if comparison not in (">", ">="):
+        raise ValueError("comparison must be '>' or '>='")
+    return OptimizationResult(
+        thresholds=np.array([threshold], dtype=float),
+        scores=np.array([] if score is None else [score], dtype=float),
+        predict=make_binary_predictor(threshold, comparison),
+        task=Task.BINARY,
+        average=Average.NONE,
+        method=method,
+        metric=metric,
+        notes=notes or [],
+        diagnostics={**(diagnostics or {}), "inclusive": comparison == ">="},
+    )
+
+
 def infer_task_with_explanation(
-    y_true: ArrayLike, y_score: ArrayLike
+    y_true: ArrayLike | None, y_score: ArrayLike
 ) -> tuple[Task, list[str], list[str]]:
     """Infer task type with detailed explanation.
 

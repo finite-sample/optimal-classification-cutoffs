@@ -7,6 +7,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Expected F-beta now scans complete score groups with observation weights and
+  evaluates the returned decisions, including ties and the all-positive case.
+  Empirical F-beta now puts the recall penalty on false negatives.
+- Binary utility and Bayes calls use the requested comparison at the cutoff.
+  With probabilities supplied, the score is weighted expected utility.
+  Multiclass Bayes reports the expected cost of its chosen classes.
+- Expected multilabel predictions keep one decision per label. Multiclass
+  scores account for the final single-class assignment.
+
+### Added
+
+- `OptimizationResult.summary()` and `to_dict()` expose the selected rule,
+  score, method and warnings. Cost-only results without evaluation data
+  export a null score and an empty score array.
+
 ## [3.0.2] - 2026-11-21
 
 ### Fixed
