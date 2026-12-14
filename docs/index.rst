@@ -29,6 +29,7 @@ Most classifiers output probabilities, but decisions need thresholds. The defaul
    :caption: User Guide
 
    user_guide
+   joint_cutoffs
    auto_examples/index
    advanced
 

@@ -58,7 +58,10 @@ def optimize_thresholds(
         task: Problem type. AUTO infers from data shape and probability sums.
         average: Averaging strategy for multiclass/multilabel. AUTO selects sensible
             default.
-        method: Optimization algorithm. AUTO selects best method per task+metric.
+        method: For expected multiclass macro or support-weighted F-beta,
+            "auto" enumerates small cutoff grids and uses coordinate ascent on
+            larger ones. "exact" requires enumeration, "coord_ascent" forces
+            local search and "independent" retains one-vs-rest cutoffs.
         mode: "empirical" uses labels. "expected" optimizes F-beta from expected
             counts. "bayes" uses a utility or class costs. The latter two assume
             calibrated probabilities. Binary utility also overrides empirical F1.
@@ -215,6 +218,7 @@ def optimize_thresholds(
         result = expected_fbeta(
             y_score,
             task=inferred_task,
+            method=method,
             y_true=y_true,
             average=inferred_average,
             sample_weight=sample_weight,

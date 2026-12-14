@@ -290,6 +290,7 @@ def expected_fbeta(
     y_score: np.ndarray,
     *,
     task: Task,
+    method: str = "auto",
     average: Average,
     beta: float = 1.0,
     sample_weight: np.ndarray | None = None,
@@ -303,6 +304,20 @@ def expected_fbeta(
         make_multiclass_predictor,
     )
 
+    joint = task == Task.MULTICLASS and average in (Average.MACRO, Average.WEIGHTED)
+    if joint and method == "sort_scan":
+        method = "independent"
+    if not joint and method in ("coord_ascent", "exact"):
+        raise ValueError(
+            "Joint search requires expected multiclass macro or weighted F-beta"
+        )
+    if not joint and method not in ("auto", "sort_scan", "independent"):
+        raise ValueError(
+            f"Expected mode does not support {method!r} for this task. "
+            "Choose auto, sort_scan or independent."
+        )
+    diagnostics = None
+    strategy = "expected_sort_scan"
     if task == Task.BINARY:
         return dinkelbach_expected_fbeta_binary(
             y_score, beta, sample_weight, comparison
@@ -313,6 +328,8 @@ def expected_fbeta(
         raise ValueError("Expected a nonempty 2D probability matrix")
     n, k = p.shape
     weights = get_sample_weights(sample_weight, n)
+    actual = weights @ p
+    support = np.ones(k)
     notes = ["Expected F-beta uses expected counts under calibrated probabilities."]
     if average == Average.MICRO:
         fit = dinkelbach_expected_fbeta_binary(
@@ -326,29 +343,6 @@ def expected_fbeta(
         ]
         thresholds = np.array([fit.threshold for fit in fits])
 
-    def predict_labels(probs):
-        return apply_threshold(probs, thresholds, comparison)
-
-    if task == Task.MULTICLASS:
-        predict = make_multiclass_predictor(thresholds, comparison)
-        chosen = predict(p)[:, None] == np.arange(k)
-        notes.append(
-            "Cutoffs tuned one-vs-rest. Scores use final single-class predictions."
-        )
-    else:
-        predict = predict_labels
-        chosen = predict(p)
-
-    # Single-class assignment can change the optimized binary decisions.
-    tp = weights @ (p * chosen)
-    predicted = weights @ chosen
-    actual = weights @ p
-    if average == Average.MICRO:
-        scores = np.atleast_1d(
-            fbeta_from_counts(tp.sum(), predicted.sum(), actual.sum(), beta)
-        )
-    else:
-        scores = fbeta_from_counts(tp, predicted, actual, beta)
         if average == Average.WEIGHTED:
             if y_true is None:
                 support = actual
@@ -357,15 +351,64 @@ def expected_fbeta(
                 support = weights @ y_true
             else:
                 support = np.bincount(y_true, weights=weights, minlength=k)
+            if (
+                support.shape != (k,)
+                or not np.all(np.isfinite(support))
+                or np.any(support < 0)
+            ):
+                raise ValueError(
+                    "Class support must be finite and nonnegative for each class"
+                )
             if not np.any(support):
                 raise ValueError("Weighted averaging requires positive class support")
+        if joint:
+            from .joint import joint_thresholds
+
+            thresholds, strategy, diagnostics = joint_thresholds(
+                p,
+                weights,
+                beta,
+                comparison,
+                support / support.sum(),
+                thresholds,
+                np.array([fit.score for fit in fits]),
+                method,
+            )
+
+    def predict_labels(probs):
+        return apply_threshold(probs, thresholds, comparison)
+
+    if task == Task.MULTICLASS:
+        predict = make_multiclass_predictor(thresholds, comparison)
+        chosen = predict(p)[:, None] == np.arange(k)
+        notes.append("Scores use final single-class predictions.")
+    else:
+        predict = predict_labels
+        chosen = predict(p)
+
+    # Single-class assignment can change the optimized binary decisions.
+    tp = weights @ (p * chosen)
+    predicted = weights @ chosen
+    if average == Average.MICRO:
+        scores = np.atleast_1d(
+            fbeta_from_counts(tp.sum(), predicted.sum(), actual.sum(), beta)
+        )
+    else:
+        scores = fbeta_from_counts(tp, predicted, actual, beta)
+        if average == Average.WEIGHTED:
             scores = np.array([np.average(scores, weights=support)])
+    if diagnostics is not None:
+        # Report gaps in the same floating-point arithmetic as the public score.
+        score = float(np.mean(scores))
+        bound = score if strategy == "exact" else max(score, diagnostics["upper_bound"])
+        diagnostics.update(upper_bound=bound, gap_upper_bound=bound - score)
     return OptimizationResult(
         thresholds=thresholds,
         scores=scores,
         predict=predict,
         task=task,
-        method="expected_sort_scan",
+        method=strategy,
+        diagnostics=diagnostics,
         average=average,
         metric=f"expected_f{beta:g}",
         n_classes=k,

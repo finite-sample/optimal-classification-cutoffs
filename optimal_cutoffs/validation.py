@@ -326,19 +326,16 @@ def apply_thresholds_multiclass(
     Returns:
         Predicted class labels of shape (n_samples,) as int32
     """
-    if comparison == ">=":
-        valid = probs >= thresholds[None, :]
-    else:
-        valid = probs > thresholds[None, :]
+    valid = apply_threshold(probs, thresholds, comparison)
+    return choose_class(probs, valid)
 
+
+def choose_class(probs: np.ndarray, valid: np.ndarray) -> np.ndarray:
+    """Select class winners for one or more masks, falling back to row argmax."""
     masked = np.where(valid, probs, -np.inf)
-    predictions = np.argmax(masked, axis=1).astype(np.int32)
-
-    no_valid = ~np.any(valid, axis=1)
-    if np.any(no_valid):
-        predictions[no_valid] = np.argmax(probs[no_valid], axis=1)
-
-    return predictions
+    return np.where(
+        np.any(valid, axis=-1), masked.argmax(axis=-1), probs.argmax(axis=-1)
+    ).astype(np.int32)
 
 
 # ============================================================================

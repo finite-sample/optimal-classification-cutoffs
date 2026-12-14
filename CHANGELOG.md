@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- Expected multiclass macro and weighted F-beta now tune cutoffs jointly.
+  Small problems use exact enumeration and larger problems use coordinate
+  ascent with a bound on possible improvement. Set `method="independent"`
+  to reproduce the previous cutoffs. Expected mode now checks method names
+  instead of ignoring them. `sort_scan` selects independent scans.
+  See the joint multiclass cutoffs guide.
+
 ### Fixed
 
 - Expected F-beta now scans complete score groups with observation weights and
