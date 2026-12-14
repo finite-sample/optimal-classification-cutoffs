@@ -173,3 +173,23 @@ def test_report_distinguishes_rows_and_weights():
     info = result.to_dict()["diagnostics"]
     assert info["positive_weight"] == W @ result.predict(P)
     assert info["total_weight"] == W.sum()
+
+
+def test_matrix_policy_reports_actual_cost_and_utility():
+    from optimal_cutoffs import optimize_decisions
+    from optimal_cutoffs.bayes_core import bayes_optimal_decisions
+
+    p = np.array([[0.8, 0.2], [0.4, 0.6]])
+    costs = np.array([[0, 1, 0.7], [5, 0, 0.7]])
+    # The third action costs 0.7 for either class. The second costs 0.8 or 0.4.
+    result = optimize_decisions(p, costs)
+    np.testing.assert_array_equal(result.predict(p), [2, 1])
+    assert result.score == pytest.approx(0.55)
+    assert result.n_classes == 2
+    assert result.thresholds.size == 0
+    assert result.diagnostics["n_actions"] == 3
+    utility = bayes_optimal_decisions(p, utility_matrix=-costs)
+    assert utility.score == pytest.approx(-0.55)
+    policy = bayes_optimal_decisions(cost_matrix=costs)
+    assert policy.to_dict()["score"] is None
+    np.testing.assert_array_equal(policy.predict(p), [2, 1])

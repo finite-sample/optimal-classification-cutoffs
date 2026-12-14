@@ -377,7 +377,7 @@ def optimize_decisions(
             function.
 
     Returns:
-        Result with .predict() function (no .thresholds)
+        Result with .predict(), mean expected cost and an empty threshold array.
 
     Examples:
         >>> # Cost matrix: rows=true class, cols=predicted class

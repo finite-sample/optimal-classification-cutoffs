@@ -94,9 +94,14 @@ class OptimizationResult:
     def summary(self) -> str:
         """Describe the achieved tuning score, selection and any warnings."""
         scores = str(self.scores) if self.scores.size else "unavailable"
+        rule = (
+            f"Thresholds {self.thresholds}"
+            if self.thresholds.size
+            else "Decision matrix"
+        )
         lines = [
             f"{self.task.value} | {self.method} | averaging={self.average.value}",
-            f"Thresholds {self.thresholds} | {self.metric} scores {scores}",
+            f"{rule} | {self.metric} scores {scores}",
         ]
         details = self.diagnostics or {}
         if "independent_score" in details:

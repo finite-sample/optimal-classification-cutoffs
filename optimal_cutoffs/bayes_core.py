@@ -411,71 +411,51 @@ def bayes_optimal_decisions(
     if utility_matrix is not None and cost_matrix is not None:
         raise ValueError("Provide either utility_matrix or cost_matrix, not both")
 
-    # Convert utility/cost matrix to array
-    if utility_matrix is not None:
-        utility = np.asarray(utility_matrix, dtype=np.float64)
-    else:
-        utility = -np.asarray(
-            cost_matrix, dtype=np.float64
-        )  # Convert costs to utilities
+    minimizing = cost_matrix is not None
+    matrix = np.array(cost_matrix if minimizing else utility_matrix, dtype=float)
+    if matrix.ndim != 2 or not matrix.size:
+        raise ValueError(
+            "utility_matrix must be 2D array with at least one class and action"
+        )
+    n_classes, n_actions = matrix.shape
 
-    # Validate utility matrix shape
-    if utility.ndim != 2:
-        raise ValueError("utility_matrix must be 2D array")
-
-    n_classes = utility.shape[0]
-    n_decisions = utility.shape[1]
-
-    # Handle case when probabilities are provided vs not
-    if probabilities is not None:
-        probs = np.asarray(probabilities, dtype=np.float64)
-
-        if probs.ndim != 2:
-            raise ValueError("probabilities must be 2D array")
-        if probs.shape[1] != n_classes:
-            raise ValueError(
-                f"probabilities has {probs.shape[1]} classes but "
-                f"utility_matrix has {n_classes}"
-            )
-
-        # Compute expected utilities/costs: E[U|x, j] = Σ_i P(i|x) U(i, j)
-        expected = probs @ utility  # (n_samples, n_classes) @ (n_classes, n_decisions)
-        # -> (n_samples, n_decisions)
-
-        # Always maximize utility (whether provided directly or converted from costs)
-        optimal_values = np.max(expected, axis=1)
-        mean_value = float(np.mean(optimal_values))
-    else:
-        # No probabilities provided - create policy-only result
-        mean_value = 0.0
-
-    # Create prediction function (closure captures utility matrix)
-    def predict_bayes_decisions(probabilities_new):
-        p = np.asarray(probabilities_new, dtype=np.float64)
+    def expected_values(probs):
+        p = np.asarray(probs, dtype=float)
         if p.ndim != 2:
             raise ValueError("probabilities must be 2D array")
         if p.shape[1] != n_classes:
-            raise ValueError(f"Expected {n_classes} classes, got {p.shape[1]}")
+            raise ValueError(
+                f"probabilities has {p.shape[1]} classes but "
+                f"utility_matrix has {n_classes}"
+            )
+        return p @ matrix
 
-        # Compute expected utilities and return optimal decisions (always maximize
-        # utility)
-        expected_new = p @ utility
-        return np.argmax(expected_new, axis=1).astype(np.int32)
+    def predict_bayes_decisions(probabilities_new):
+        values = expected_values(probabilities_new)
+        choose = np.argmin if minimizing else np.argmax
+        return choose(values, axis=1).astype(np.int32)
 
-    # For utility-based decisions, we don't have traditional "thresholds",
-    # but we can use zeros as placeholders since the predict function handles everything
-    thresholds = np.zeros(n_decisions, dtype=np.float64)
-    scores = np.full(n_decisions, mean_value, dtype=np.float64)
-
-    metric_name = "expected_cost" if cost_matrix is not None else "expected_utility"
+    # Report in the caller's units, including when costs are negative.
+    scores = np.array([], dtype=float)
+    if probabilities is not None:
+        values = expected_values(probabilities)
+        if len(values):
+            best = np.min if minimizing else np.max
+            scores = np.array([best(values, axis=1).mean()])
 
     return OptimizationResult(
-        thresholds=thresholds,
+        thresholds=np.array([], dtype=float),
         scores=scores,
         predict=predict_bayes_decisions,
         task=Task.MULTICLASS,
-        metric=metric_name,
-        n_classes=n_decisions,
+        method="bayes",
+        average=Average.NONE,
+        metric="expected_cost" if minimizing else "expected_utility",
+        n_classes=n_classes,
+        diagnostics={
+            "n_actions": n_actions,
+            "direction": "minimize" if minimizing else "maximize",
+        },
     )
 
 
