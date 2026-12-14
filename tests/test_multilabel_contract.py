@@ -59,3 +59,28 @@ def test_micro_accuracy_agrees_after_replication_and_row_reversal():
     )
     np.testing.assert_array_equal(weighted.predict(P), repeated.predict(P))
     assert weighted.score == pytest.approx(repeated.score)
+
+
+@pytest.mark.parametrize(
+    "comparison, label, probability", [(">", 1, 0.0), (">=", 0, 1.0)]
+)
+def test_micro_can_include_or_exclude_entire_tied_columns(
+    comparison, label, probability
+):
+    y = np.full((3, 2), label)
+    p = np.full((3, 2), probability)
+    fit = optimize_thresholds(
+        y,
+        p,
+        task="multilabel",
+        average="micro",
+        metric="accuracy",
+        comparison=comparison,
+    )
+    np.testing.assert_array_equal(fit.predict(p), y)
+    assert fit.score == 1.0
+
+
+def test_macro_rejects_micro_iteration_limit():
+    with pytest.raises(ValueError, match="max_iter"):
+        optimize_thresholds(Y, P, task="multilabel", average="macro", max_iter=1)

@@ -41,7 +41,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Empirical multilabel micro accuracy now counts true negatives. On a
   two-row, two-label example, three correct decisions score 0.75 instead
   of 0.5. Macro fits forward explicit methods to each label. Unsupported
-  methods raise an error. Micro fits report coordinate ascent.
+  methods raise an error. Micro fits report coordinate ascent and check
+  the all-positive and all-negative decisions even at zero and one.
+  Macro fits reject the micro-only `max_iter` option.
 - Cross-validation now uses the fitted predictor on held-out rows. In a
   three-class regression case, the old margin rule scored 0.466667 even
   though the fitted decisions match all three labels and score 1.0.

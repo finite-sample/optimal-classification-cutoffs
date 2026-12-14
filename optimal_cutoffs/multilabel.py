@@ -211,7 +211,11 @@ def optimize_micro_multilabel(
         for j in range(n_labels):
             # Fix all other thresholds, optimize τ_j
             column = proba_arr[:, j]
-            endpoint = 0.0 if comparison == ">" else np.nextafter(column.max(), np.inf)
+            endpoint = (
+                np.nextafter(column.min(), -np.inf)
+                if comparison == ">"
+                else np.nextafter(column.max(), np.inf)
+            )
             candidates = np.unique(np.r_[column, endpoint])
             best_tau_j = thresholds[j]
             best_score_j = best_score
@@ -252,7 +256,7 @@ def optimize_multilabel(
     sample_weight: ArrayLike | None = None,
     comparison: str = ">",
     tolerance: float = 1e-10,
-    max_iter: int = 30,
+    max_iter: int | None = None,
 ) -> OptimizationResult:
     """General multi-label threshold optimization with automatic method selection.
 
@@ -287,6 +291,8 @@ def optimize_multilabel(
     """
     match average:
         case "macro":
+            if max_iter is not None:
+                raise ValueError("max_iter applies only to micro coordinate ascent")
             return optimize_macro_multilabel(
                 y_true,
                 y_score,
@@ -305,7 +311,7 @@ def optimize_multilabel(
                 y_true,
                 y_score,
                 metric=metric,
-                max_iter=max_iter,
+                max_iter=30 if max_iter is None else max_iter,
                 sample_weight=sample_weight,
                 comparison=comparison,
                 tolerance=tolerance,
