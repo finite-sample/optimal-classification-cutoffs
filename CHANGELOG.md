@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Empirical multiclass macro and weighted F1 now reject `comparison=">="`
+  with `method="auto"`. Use `method="independent", comparison=">="` to
+  reproduce the previous automatic switch. Omitting the comparison keeps
+  the largest-margin rule. Expected F1 still supports both comparisons.
 - Fitted result fields, thresholds, scores and diagnostics are read-only.
   Use `fit.thresholds.copy()` or `fit.to_dict()` for editable values.
   The notes and warnings lists still accept annotations.

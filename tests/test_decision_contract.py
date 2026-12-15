@@ -246,7 +246,10 @@ def test_independent_multiclass_cv_scores_one_winner(metric, size):
     y = np.tile([0, 1, 2], 3)
     p[-1] = [0.6, 0.3, 0.1]
     options = {"metric": metric, "comparison": ">="}
+    if metric == "f1":
+        options["method"] = "independent"
     rule = optimize_thresholds(y[:-size], p[:-size], **options)
+    assert rule.rule == "highest_eligible"
     pred = rule.predict(p[-size:])
     assert pred.shape == (size,)
     scorer = {"precision": precision_score, "accuracy": accuracy_score, "f1": f1_score}

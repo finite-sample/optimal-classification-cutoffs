@@ -5,12 +5,13 @@ Clean design focused on explainable auto-selection and consistent interfaces.
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from copy import deepcopy
+from dataclasses import dataclass, field, replace
 from enum import Enum
-from types import MappingProxyType
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
+from frozendict import frozendict
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
@@ -85,9 +86,16 @@ class OptimizationResult:
             )
             object.__setattr__(self, name, snapshot)
         if self.diagnostics is not None:
-            object.__setattr__(
-                self, "diagnostics", MappingProxyType(dict(self.diagnostics))
-            )
+            object.__setattr__(self, "diagnostics", frozendict(self.diagnostics))
+
+    def __deepcopy__(self, memo):
+        """Rebuild immutable arrays and isolate editable annotations."""
+        return replace(
+            self,
+            predict=deepcopy(self.predict, memo),
+            notes=deepcopy(self.notes, memo),
+            warnings=deepcopy(self.warnings, memo),
+        )
 
     @property
     def rule(self) -> str:
@@ -288,7 +296,6 @@ def select_method_with_explanation(
     n_samples: int,
     *,
     average: Average = Average.AUTO,
-    comparison: str = ">",
 ) -> tuple[str, list[str]]:
     """Select optimization method with explanation.
 
@@ -297,7 +304,6 @@ def select_method_with_explanation(
         metric: Metric to optimize
         n_samples: Number of samples (may influence method selection)
         average: Requested empirical averaging strategy.
-        comparison: Strict or inclusive threshold comparison.
 
     Returns:
         Selected method name
@@ -327,12 +333,6 @@ def select_method_with_explanation(
                 return "micro", ["Using a shared cutoff for micro averaging"]
             if metric == "f1":
                 notes.append("Using coordinate ascent for coupled multiclass F1")
-                if comparison == ">=":
-                    notes.append(
-                        "Switched from coord_ascent to independent due to "
-                        "comparison='>=' requirement"
-                    )
-                    return "independent", notes
                 return "coord_ascent", notes
             notes.append(f"Using independent per-class optimization for {metric}")
             return "independent", notes

@@ -72,12 +72,17 @@ The [joint search guide](https://finite-sample.github.io/optimal-classification-
 
 Earlier versions returned a binary matrix when fitting empirical multiclass
 cutoffs independently. This includes `method="independent"`, macro or weighted
-`sort_scan` and `minimize`, and automatic independent scans. For example,
-`metric="precision"` or F1 with `comparison=">="` can select that path.
+`sort_scan` and `minimize`, and automatic independent scans such as
+`metric="precision"`.
 Those fits now return one class index per row.
 If your code used `predict(p).argmax(axis=1)`, use `predict(p)` directly.
 When several classes qualify, their probabilities determine the winner.
 When none qualify, the largest probability wins.
+
+For empirical multiclass macro or weighted F1, `comparison=">="` used to
+switch the default from largest margin to independent cutoffs. To keep
+those predictions, pass `method="independent", comparison=">="` explicitly.
+For the default largest-margin rule, omit `comparison`.
 
 To keep separate decisions, supply a binary target matrix and select
 `task="multilabel"`. In this example the labels are zero-based class indices

@@ -58,9 +58,9 @@ Search and prediction
 
 ``fit.method`` tells you how the package chose the cutoffs. ``fit.rule``
 tells you how those cutoffs turn new scores into decisions. For example,
-coordinate ascent adjusts one cutoff at a time. In empirical multiclass F1
-the class with the largest margin wins. In expected multiclass F1 the
-highest qualifying probability wins. These rules can disagree.
+coordinate ascent adjusts one cutoff at a time. For empirical multiclass macro F1,
+coordinate ascent uses the largest margin. For expected multiclass macro
+F1, it uses the highest qualifying probability. These rules can disagree.
 
 Suppose probabilities are 0.55, 0.35 and 0.10 and cutoffs are 0.45, 0
 and 0. The first class has the highest eligible probability, but the
@@ -73,11 +73,35 @@ second class has the largest margin (0.35 versus 0.10).
 * ``minimum_expected_cost`` selects the least costly action given all
   probabilities and the action costs.
 
-With empirical multiclass F1, the default strict comparison selects the
-largest-margin rule. Specifying ``comparison=">="`` with ``method="auto"``
-selects independent cutoffs and the highest eligible class instead. This
-can change a prediction even when no score equals its cutoff. To compare
-the two operators under the same rule, use ``method="independent"`` for both.
+Choosing a comparison
+~~~~~~~~~~~~~~~~~~~~~
+
+For empirical multiclass macro or weighted F1, the default rule ranks
+classes by their margins. A class can win even when all margins are
+negative. There is no eligibility test at zero, so ``comparison=">="``
+with this rule raises an error.
+
+Earlier versions silently switched to independent cutoffs for that call.
+To reproduce the earlier predictions, choose ``method="independent"``
+explicitly. To use the largest margin, omit the comparison argument.
+
+.. code-block:: python
+
+   import numpy as np
+   from optimal_cutoffs import optimize_thresholds
+
+   y = np.array([0, 1, 2])
+   p = np.array([[0.8, 0.1, 0.1], [0.45, 0.4, 0.15], [0.1, 0.1, 0.8]])
+   new = np.array([[0.58, 0.23, 0.19]])
+   margin = optimize_thresholds(y, p)
+   print(margin.rule, margin.predict(new))  # largest_margin [1]
+   for op in (">", ">="):
+       fit = optimize_thresholds(y, p, method="independent", comparison=op)
+       print(fit.rule, fit.predict(new))  # highest_eligible [0] for both
+
+The largest margin is 0.23 for class 1, ahead of 0.58 − 0.375 = 0.205
+for class 0. With the independent cutoffs, no class qualifies, so class 0
+wins on probability. No score equals its cutoff in either fit.
 
 What the result records
 -----------------------

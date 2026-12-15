@@ -1,5 +1,8 @@
 """Keep fitting and evaluation consistent across the public entry points."""
 
+import copy
+import dataclasses
+import json
 from dataclasses import FrozenInstanceError
 
 import numpy as np
@@ -91,14 +94,65 @@ def test_multiclass_indicators_require_exactly_one_positive(row):
             fn(labels, P, task="multiclass")
 
 
-def test_comparison_can_change_the_rule_under_automatic_selection():
-    strict = optimize_thresholds(Y, P)
-    inclusive = optimize_thresholds(Y, P, comparison=">=")
+@pytest.mark.parametrize("mode", ["binary", "margin", "joint"])
+def test_copy_and_export_preserve_fitted_values(mode):
+    fit, scores = {
+        "binary": (optimize_thresholds([0, 1], [0.1, 0.9]), [0.1, 0.9]),
+        "margin": (optimize_thresholds(Y, P), P),
+        "joint": (optimize_thresholds(None, P, mode="expected"), P),
+    }[mode]
+    clone = copy.deepcopy(fit)
+    np.testing.assert_array_equal(clone.predict(scores), fit.predict(scores))
+    assert clone.to_dict() == fit.to_dict()
+    assert not clone.thresholds.flags.writeable
+    assert not clone.scores.flags.writeable
+    clone.notes.append("Review")
+    assert "Review" not in fit.notes
+    assert dataclasses.asdict(fit)["diagnostics"] == fit.diagnostics
+    assert json.loads(json.dumps(fit.diagnostics)) == fit.diagnostics
+
+
+@pytest.mark.parametrize("average", ["macro", "weighted"])
+def test_comparison_cannot_silently_switch_the_rule(average):
+    strict = optimize_thresholds(Y, P, average=average)
     assert (strict.rule, strict.method) == ("largest_margin", "coord_ascent")
-    assert (inclusive.rule, inclusive.method) == ("highest_eligible", "independent")
-    assert "Switched" in inclusive.summary()
-    p = np.array([[0.58, 0.23, 0.19]])
-    assert np.all(p != strict.thresholds)
-    assert np.all(p != inclusive.thresholds)
-    np.testing.assert_array_equal(strict.predict(p), [1])
-    np.testing.assert_array_equal(inclusive.predict(p), [0])
+    new = np.array([[0.58, 0.23, 0.19]])
+    assert np.all(new != strict.thresholds)
+    np.testing.assert_array_equal(strict.predict(new), [1])
+    with pytest.raises(NotImplementedError, match='method="independent"'):
+        optimize_thresholds(Y, P, comparison=">=", average=average)
+    for comparison in [">", ">="]:
+        explicit = optimize_thresholds(
+            Y, P, method="independent", comparison=comparison, average=average
+        )
+        assert explicit.rule == "highest_eligible"
+        assert np.all(new != explicit.thresholds)
+        assert not explicit.warnings
+        np.testing.assert_array_equal(explicit.predict(new), [0])
+
+
+@pytest.mark.parametrize(
+    "kwargs",
+    [
+        {"comparison": ">"},
+        {"comparison": ">=", "average": "micro"},
+        {"comparison": ">=", "metric": "accuracy"},
+        {"comparison": ">=", "mode": "expected"},
+    ],
+)
+def test_unaffected_fits_keep_comparison_support(kwargs):
+    assert not optimize_thresholds(Y, P, **kwargs).warnings
+
+
+def test_cv_propagates_an_unsupported_comparison():
+    with pytest.raises(NotImplementedError, match='method="independent"'):
+        cv.cross_validate(np.tile(Y, 3), np.tile(P, (3, 1)), comparison=">=", cv=3)
+
+
+def test_independent_comparison_at_each_fitted_boundary():
+    # Class 1 sits at its cutoff. If excluded, class 0 wins by fallback.
+    for comparison, winner in [(">", 0), (">=", 1)]:
+        fit = optimize_thresholds(Y, P, method="independent", comparison=comparison)
+        boundary = fit.thresholds[1]
+        p = np.array([[0.55, boundary, 0.45 - boundary]])
+        np.testing.assert_array_equal(fit.predict(p), [winner])

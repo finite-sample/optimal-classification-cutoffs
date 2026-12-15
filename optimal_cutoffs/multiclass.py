@@ -181,7 +181,11 @@ def optimize_ovr_margin(
         raise NotImplementedError("supports 'f1' metric only")
 
     if comparison != ">":
-        raise NotImplementedError("'>' is required")
+        raise NotImplementedError(
+            "'>' is required for the largest-margin rule. "
+            'For inclusive cutoffs, use method="independent" with comparison=">=". '
+            "This selects the highest eligible probability instead."
+        )
 
     # Prepare data for coordinate ascent kernel
     from .validation import get_sample_weights
@@ -368,7 +372,6 @@ def optimize_multiclass(
             metric,
             len(np.asarray(y_true)),
             average=Average(average),
-            comparison=comparison,
         )
     elif method in {"gradient", "unique_scan"} and average != "micro":
         method = "independent"
@@ -405,8 +408,6 @@ def _fit_multiclass(
     else:
         kwargs["average"] = "weighted" if average == Average.WEIGHTED else "macro"
         if method == "coord_ascent":
-            if comparison == ">=":
-                raise NotImplementedError("'>' is required for coord_ascent method")
             solver = optimize_ovr_margin
         elif method in {"independent", "sort_scan", "minimize"}:
             solver = optimize_ovr_independent

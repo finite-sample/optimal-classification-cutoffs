@@ -78,7 +78,9 @@ def optimize_thresholds(
             Required when mode="bayes" for multiclass classification.
         fn_costs: Per-class false negative costs for multiclass Bayes optimization.
             Required when mode="bayes" for multiclass classification.
-        comparison: Comparison operator for threshold. Must be ">" or ">=".
+        comparison: Use ">" or ">=" for cutoff eligibility. Empirical multiclass
+            F1 with macro or weighted averaging uses largest margins by default.
+            Choose method="independent" to compare scores with inclusive cutoffs.
         tolerance: Numerical tolerance for optimization.
         **kwargs: Additional keyword arguments passed to optimization algorithms.
 
@@ -297,7 +299,6 @@ def _empirical_thresholds(
             metric,
             len(y_true),
             average=inferred_average,
-            comparison=comparison,
         )
     else:
         notes = [f"Using explicit method: {method}"]
