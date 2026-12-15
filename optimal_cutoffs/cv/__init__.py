@@ -118,10 +118,17 @@ def _baseline(task, p, comparison):
     return cuts, make_label_predictor(cuts, comparison)
 
 
+def _fit_fold(y, p, metric, options):
+    """For a cost rule, the metric scores held-out predictions only."""
+    if options.get("mode") == "bayes" or options.get("utility") is not None:
+        return optimize_thresholds(y, p, **options)
+    return optimize_thresholds(y, p, metric=metric, **options)
+
+
 def _select_baseline(y, p, metric, cv, seed, options):
     differences = []
     for yt, pt, kwargs, yv, pv, w in _folds(y, p, cv, seed, options):
-        fit = optimize_thresholds(yt, pt, metric=metric, **kwargs)
+        fit = _fit_fold(yt, pt, metric, kwargs)
         _, baseline = _baseline(fit.task, pt, options.get("comparison", ">"))
         tuned = _held_out_score(fit, yv, fit.predict(pv), metric, w)
         fixed = _held_out_score(fit, yv, baseline(pv), metric, w)
@@ -144,7 +151,7 @@ def _evaluate(y, p, metric, cv, seed, options, inner_cv=None):
         fixed = inner_cv is not None and _select_baseline(
             yt, pt, metric, inner_cv, seed, kwargs
         )
-        fit = optimize_thresholds(yt, pt, metric=metric, **kwargs)
+        fit = _fit_fold(yt, pt, metric, kwargs)
         if fixed:
             cutoff, predict = _baseline(fit.task, pt, kwargs.get("comparison", ">"))
         else:

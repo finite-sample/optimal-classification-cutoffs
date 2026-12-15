@@ -21,6 +21,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   previous behavior. Multiclass fits reject `method="gradient"` for all
   averages. Use `method="sort_scan"` for a cutoff search. For micro averaging
   this replaces the old gradient search and can change the shared cutoff.
+- Named empirical algorithms and task-specific entry points share
+  validation with `optimize_thresholds`. Invalid comparisons and unused
+  options now raise errors. Omit averaging for binary fits, search settings
+  for cost rules and tolerance for expected scores. Use `method="sort_scan"`
+  with `require_proba=False`. Empirical multiclass `average="none"` now
+  reports the macro score it already computed. Cross-validation still
+  evaluates cost rules with the requested held-out metric.
 - Fitted result fields, thresholds, scores and diagnostics are read-only.
   Use `fit.thresholds.copy()` or `fit.to_dict()` for editable values.
   The notes and warnings lists still accept annotations.

@@ -257,9 +257,6 @@ def optimize_multilabel(
     Returns:
         Result with optimal thresholds and metric score
 
-    Raises:
-        ValueError: If the average or method is unsupported.
-
     Examples:
         >>> # Independent per-label optimization
         >>> result = optimize_multilabel(y_true, y_score, average="macro")
@@ -267,8 +264,37 @@ def optimize_multilabel(
         >>> # Coupled optimization for global metric
         >>> result = optimize_multilabel(y_true, y_score, average="micro")
     """
+    from .api import optimize_thresholds
+
+    return optimize_thresholds(
+        y_true,
+        y_score,
+        task=Task.MULTILABEL,
+        average=average,
+        method=method,
+        metric=metric,
+        sample_weight=sample_weight,
+        comparison=comparison,
+        tolerance=tolerance,
+        max_iter=max_iter,
+    )
+
+
+def _fit_multilabel(
+    y_true: ArrayLike,
+    y_score: ArrayLike,
+    *,
+    metric: str,
+    average: Average,
+    method: str,
+    sample_weight: ArrayLike | None,
+    comparison: str,
+    tolerance: float,
+    max_iter: int | None = None,
+) -> OptimizationResult:
+    """Dispatch the resolved averaging strategy to its numerical routine."""
     match average:
-        case "macro":
+        case Average.MACRO:
             if max_iter is not None:
                 raise ValueError("max_iter applies only to micro coordinate ascent")
             return optimize_macro_multilabel(
@@ -280,7 +306,7 @@ def optimize_multilabel(
                 comparison=comparison,
                 tolerance=tolerance,
             )
-        case "micro":
+        case Average.MICRO:
             if method not in {"auto", "coordinate_ascent", "coord_ascent"}:
                 raise ValueError(
                     "Micro multilabel method must be coordinate_ascent or auto"
@@ -295,7 +321,9 @@ def optimize_multilabel(
                 tolerance=tolerance,
             )
         case _:
-            raise ValueError(f"Unknown average: {average}. Use 'macro' or 'micro'")
+            raise ValueError(
+                f"Unknown average: {average.value}. Use 'macro' or 'micro'"
+            )
 
 
 __all__ = [

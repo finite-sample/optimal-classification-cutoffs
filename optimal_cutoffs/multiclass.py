@@ -336,12 +336,10 @@ def optimize_multiclass(
         metric: Metric to optimize. Defaults to "f1".
         average: Equal class weights ("macro"), support weights ("weighted"),
             or pooled counts ("micro"). Defaults to "macro".
-        method: Optimization method, defaults to "auto":
-            - "auto": For macro, uses coord_ascent (margin rule)
-            - "coord_ascent": Margin rule with coordinate ascent
-            - "independent": Independent per-class optimization (OvR)
-            - "sort_scan" or "minimize": Search each class separately, or use
-              a single shared cutoff for micro averaging.
+        method: For macro or weighted F1, "auto" ranks margins using
+            coordinate ascent. "independent" fits separate cutoffs. "sort_scan"
+            (also called "unique_scan") and "minimize" fit each class separately
+            or a shared cutoff for micro averaging. Margin fitting requires F1.
         sample_weight: Sample weights. Shape: (n_samples,). Optional.
         comparison: Defaults to ">". The largest-margin rule raises
             NotImplementedError for ">=". For inclusive cutoffs, use
@@ -350,9 +348,6 @@ def optimize_multiclass(
 
     Returns:
         Result with optimal thresholds and prediction function
-
-    Raises:
-        ValueError: If `average` or `method` is not one of the supported values.
 
     Examples:
         >>> # Margin rule (single-label, coordinate ascent)
@@ -364,29 +359,17 @@ def optimize_multiclass(
         >>> # Micro averaging (single threshold)
         >>> result = optimize_multiclass(y_true, y_score, average="micro")
     """
-    from .core import select_method_with_explanation
+    from .api import optimize_thresholds
 
-    if average not in {"macro", "weighted", "micro"}:
-        raise ValueError(
-            f"Unknown average: {average}. Use 'macro', 'weighted', or 'micro'"
-        )
-    if method == "auto":
-        method, _ = select_method_with_explanation(
-            Task.MULTICLASS,
-            metric,
-            len(np.asarray(y_true)),
-            average=Average(average),
-        )
-    elif method == "unique_scan":
-        method = "sort_scan"
-    return _fit_multiclass(
+    return optimize_thresholds(
         y_true,
         y_score,
-        average=Average(average),
+        task=Task.MULTICLASS,
+        average=average,
         method=method,
         metric=metric,
-        comparison=comparison,
         sample_weight=sample_weight,
+        comparison=comparison,
         tolerance=tolerance,
     )
 

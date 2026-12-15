@@ -18,8 +18,8 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 
-from .core import binary_decision
-from .validation import validate_binary_classification
+from .core import Task, binary_decision, select_method_with_explanation
+from .validation import _validate_comparison_operator, validate_binary_classification
 
 if TYPE_CHECKING:
     from numpy.typing import ArrayLike
@@ -63,7 +63,7 @@ def optimize_f1_binary(
     # Import here to avoid circular imports
     from .piecewise import optimal_threshold_sortscan
 
-    # Validate inputs
+    _validate_comparison_operator(comparison)
     y_true, y_score, sample_weight = validate_binary_classification(
         y_true, y_score, sample_weight, require_proba=True
     )
@@ -183,7 +183,6 @@ def optimize_metric_binary(
         ...     y_true, y_score, metric="f1", method="sort_scan"
         ... )
     """
-    from .metrics_core import is_piecewise_metric
     from .optimize import optimize_gradient, optimize_scipy
     from .piecewise import optimal_threshold_sortscan
 
@@ -194,9 +193,11 @@ def optimize_metric_binary(
 
     # Method selection
     if method == "auto":
-        method = "sort_scan" if is_piecewise_metric(metric) else "minimize"
+        method, _ = select_method_with_explanation(Task.BINARY, metric, len(y_true))
 
-    # Route to appropriate optimizer
+    if not require_proba and method != "sort_scan":
+        raise ValueError('Unbounded scores require method="sort_scan"')
+
     match method:
         case "sort_scan":
             return optimal_threshold_sortscan(

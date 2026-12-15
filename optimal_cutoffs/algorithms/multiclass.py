@@ -15,22 +15,29 @@ def ovr_independent(
     metric: str = "f1",
     method: str = "auto",
     sample_weight: ArrayLike | None = None,
-    **kwargs,
+    average: str = "macro",
+    comparison: str = ">",
+    tolerance: float = 1e-10,
 ) -> OptimizationResult:
     """Independent per-class optimization (One-vs-Rest).
 
     Predicts one winner per row after fitting the cutoffs independently.
     Moved from optimize_ovr_independent().
     """
-    from ..multiclass import optimize_ovr_independent
+    from ..api import _independent_method, optimize_thresholds
 
-    return optimize_ovr_independent(
+    if average not in ("macro", "weighted"):
+        raise ValueError("Use macro or weighted averaging for per-class cutoffs")
+    return optimize_thresholds(
         y_true,
         y_score,
+        task="multiclass",
         metric=metric,
-        method=method,
+        method=_independent_method(method),
         sample_weight=sample_weight,
-        **kwargs,
+        comparison=comparison,
+        tolerance=tolerance,
+        average=average,
     )
 
 
@@ -41,7 +48,9 @@ def ovr_margin(
     metric: str = "f1",
     max_iter: int = 30,
     sample_weight: ArrayLike | None = None,
-    **kwargs,
+    average: str = "macro",
+    comparison: str = ">",
+    tolerance: float = 1e-10,
 ) -> OptimizationResult:
     """Margin-based prediction with coordinate ascent.
 
@@ -49,36 +58,22 @@ def ovr_margin(
     Uses argmax(p_j - τ_j) decision rule.
     Moved from optimize_ovr_margin().
     """
-    from ..multiclass import optimize_ovr_margin
+    from ..api import optimize_thresholds
 
-    return optimize_ovr_margin(
+    if average not in ("macro", "weighted"):
+        raise ValueError("Use macro or weighted averaging for per-class cutoffs")
+    return optimize_thresholds(
         y_true,
         y_score,
+        task="multiclass",
         metric=metric,
-        max_iter=max_iter,
+        method="coord_ascent",
         sample_weight=sample_weight,
-        **kwargs,
+        comparison=comparison,
+        tolerance=tolerance,
+        average=average,
+        max_iter=max_iter,
     )
 
 
-def coordinate_ascent(
-    y_true: ArrayLike,
-    y_score: ArrayLike,
-    *,
-    metric: str = "f1",
-    max_iter: int = 30,
-    sample_weight: ArrayLike | None = None,
-    **kwargs,
-) -> OptimizationResult:
-    """Coordinate ascent for coupled multiclass optimization.
-
-    Alias for ovr_margin() - same algorithm.
-    """
-    return ovr_margin(
-        y_true,
-        y_score,
-        metric=metric,
-        max_iter=max_iter,
-        sample_weight=sample_weight,
-        **kwargs,
-    )
+coordinate_ascent = ovr_margin
