@@ -114,3 +114,43 @@ def test_direct_searches_route_through_the_same_solvers(monkeypatch):
     assert binary.diagnostics["fallback_from"] == "minimize"
     with pytest.raises(ValueError, match="Invalid optimization method"):
         find_optimal_threshold(np.array([0, 1]), np.array([0.4, 0.41]), strategy="typo")
+
+
+@pytest.mark.parametrize("comparison", [">", ">="])
+@pytest.mark.parametrize("average", ["macro", "none", "weighted"])
+def test_direct_multiclass_default_preserves_independent_rule(comparison, average):
+    direct = find_optimal_threshold_multiclass(
+        np.arange(3), P, average=average, comparison=comparison
+    )
+    assert direct.rule == "highest_eligible"
+    assert direct.method == "independent"
+    np.testing.assert_allclose(direct.thresholds, [0.625, 0.25, 0.475])
+
+
+def test_direct_micro_score_measures_single_winner_predictions():
+    y = np.arange(3)
+    fit = find_optimal_threshold_multiclass(y, P, average="micro")
+    assert fit.method == "micro"
+    assert fit.scores.shape == (1,)
+    assert fit.score == pytest.approx(np.mean(fit.predict(P) == y))
+
+
+@pytest.mark.parametrize("method", ["gradient", "typo"])
+def test_direct_multiclass_rejects_unsupported_methods(method):
+    with pytest.raises(ValueError, match="Invalid optimization method"):
+        find_optimal_threshold_multiclass(np.arange(3), P, method=method)
+
+
+def test_unbounded_direct_binary_scores_need_a_scan():
+    from optimal_cutoffs.optimize import find_optimal_threshold
+
+    labels = np.array([0, 0, 1])
+    scores = np.array([-1.0, 0.0, 1.0])
+    fit = find_optimal_threshold(labels, scores, require_probability=False)
+    assert fit.method == "sort_scan"
+    np.testing.assert_array_equal(fit.predict(scores), labels)
+    for strategy in ("scipy", "gradient"):
+        with pytest.raises(ValueError, match="sort_scan"):
+            find_optimal_threshold(
+                labels, scores, strategy=strategy, require_probability=False
+            )

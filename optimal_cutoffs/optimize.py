@@ -446,9 +446,12 @@ def find_optimal_threshold_multiclass(
     comparison: str = ">",
     tolerance: float = 1e-10,
 ) -> OptimizationResult:
-    """Find optimal per-class thresholds for multiclass classification."""
+    """Fit independent cutoffs by default, or one shared cutoff for micro."""
     from .api import optimize_thresholds
 
+    # This entry point defaults to independent decisions even for macro F1.
+    if method == "auto" and average.lower() != "micro":
+        method = "independent"
     return optimize_thresholds(
         true_labs,
         pred_prob,
