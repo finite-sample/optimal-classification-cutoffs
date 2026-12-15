@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [5.0.0] - 2026-12-14
+
 ### Changed
 
 - Empirical multiclass macro and weighted F1 now reject `comparison=">="`

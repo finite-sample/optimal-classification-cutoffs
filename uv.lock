@@ -1176,7 +1176,7 @@ wheels = [
 
 [[package]]
 name = "optimal-classification-cutoffs"
-version = "4.0.1"
+version = "5.0.0"
 source = { editable = "." }
 dependencies = [
     { name = "frozendict" },
