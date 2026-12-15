@@ -168,24 +168,24 @@ class TestComparisonOperators:
         # Normalize to make them proper probabilities
         pred_probs = pred_probs / pred_probs.sum(axis=1, keepdims=True)
 
-        # Get optimal thresholds with both operators
-        thresh_gt = optimize_thresholds(
-            true_labels, pred_probs, metric="f1", comparison=">"
-        )
-        thresh_gte = optimize_thresholds(
-            true_labels, pred_probs, metric="f1", comparison=">="
-        )
+        default = optimize_thresholds(true_labels, pred_probs, metric="f1")
+        assert default.rule == "largest_margin"
+        assert np.all(np.isfinite(default.thresholds))
+        assert default.thresholds.shape == (n_classes,)
 
-        # Should return arrays of thresholds
-        assert isinstance(thresh_gt.thresholds, np.ndarray)
-        assert isinstance(thresh_gte.thresholds, np.ndarray)
-        assert len(thresh_gt.thresholds) == n_classes
-        assert len(thresh_gte.thresholds) == n_classes
-
-        # All thresholds should be finite (coordinate ascent can produce thresholds
-        # outside [0,1])
-        assert np.all(np.isfinite(thresh_gt.thresholds)), "Thresholds should be finite"
-        assert np.all(np.isfinite(thresh_gte.thresholds)), "Thresholds should be finite"
+        for comparison in (">", ">="):
+            fit = optimize_thresholds(
+                true_labels,
+                pred_probs,
+                metric="f1",
+                method="independent",
+                comparison=comparison,
+            )
+            assert isinstance(fit.thresholds, np.ndarray)
+            assert fit.thresholds.shape == (n_classes,)
+            assert np.all(np.isfinite(fit.thresholds))
+            assert fit.rule == "highest_eligible"
+            assert fit.to_dict()["comparison"] == comparison
 
     def test_comparison_operator_validation(self):
         """Test that invalid comparison operators raise appropriate errors."""

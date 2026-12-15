@@ -16,7 +16,7 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 
-from .core import OptimizationResult, Task
+from .core import Average, OptimizationResult, Task
 from .validation import make_label_predictor, validate_multilabel_inputs
 
 if TYPE_CHECKING:
@@ -109,6 +109,8 @@ def optimize_macro_multilabel(
         predict=make_label_predictor(optimal_thresholds, comparison),
         task=Task.MULTILABEL,
         metric=f"macro_{metric}",
+        method="independent" if method == "auto" else method,
+        average=Average.MACRO,
         n_classes=n_labels,
     )
 
@@ -214,6 +216,7 @@ def optimize_micro_multilabel(
         scores=np.array([best_score]),
         predict=predict,
         method="coordinate_ascent",
+        average=Average.MICRO,
         task=Task.MULTILABEL,
         metric=f"micro_{metric}",
         n_classes=n_labels,

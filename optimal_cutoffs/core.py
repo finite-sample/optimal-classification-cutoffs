@@ -5,14 +5,16 @@ Clean design focused on explainable auto-selection and consistent interfaces.
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from copy import deepcopy
+from dataclasses import dataclass, field, replace
 from enum import Enum
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
+from frozendict import frozendict
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Mapping
 
     from numpy.typing import ArrayLike, NDArray
 
@@ -49,7 +51,7 @@ class FittedRule:
         return self.apply(scores)
 
 
-@dataclass
+@dataclass(frozen=True)
 class OptimizationResult:
     """Result from threshold optimization with explainable auto-selection."""
 
@@ -72,7 +74,28 @@ class OptimizationResult:
     # ============== METADATA ==============
     metric: str = "f1"
     n_classes: int = 2
-    diagnostics: dict[str, Any] | None = field(default=None, repr=False)
+    diagnostics: Mapping[str, Any] | None = field(default=None, repr=False)
+
+    def __post_init__(self):
+        """Keep the fitted values and predictor consistent after construction."""
+        for name in ("thresholds", "scores"):
+            values = np.asarray(getattr(self, name), dtype=np.float64)
+            # A writable owner could undo setflags(write=False). Bytes cannot.
+            snapshot = np.frombuffer(values.tobytes(), dtype=np.float64).reshape(
+                values.shape
+            )
+            object.__setattr__(self, name, snapshot)
+        if self.diagnostics is not None:
+            object.__setattr__(self, "diagnostics", frozendict(self.diagnostics))
+
+    def __deepcopy__(self, memo):
+        """Rebuild immutable arrays and isolate editable annotations."""
+        return replace(
+            self,
+            predict=deepcopy(self.predict, memo),
+            notes=deepcopy(self.notes, memo),
+            warnings=deepcopy(self.warnings, memo),
+        )
 
     @property
     def rule(self) -> str:
@@ -268,7 +291,11 @@ def infer_task_with_explanation(
 
 
 def select_method_with_explanation(
-    task: Task, metric: str, n_samples: int, *, average: Average = Average.AUTO
+    task: Task,
+    metric: str,
+    n_samples: int,
+    *,
+    average: Average = Average.AUTO,
 ) -> tuple[str, list[str]]:
     """Select optimization method with explanation.
 

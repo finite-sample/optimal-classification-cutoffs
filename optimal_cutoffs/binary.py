@@ -13,6 +13,7 @@ All functions assume calibrated probabilities: E[y|p] = p
 
 from __future__ import annotations
 
+from dataclasses import replace
 from typing import TYPE_CHECKING
 
 import numpy as np
@@ -83,8 +84,7 @@ def optimize_f1_binary(
         tolerance=1e-12,
     )
 
-    result.metric = f"f{beta}_score" if beta != 1.0 else "f1_score"
-    return result
+    return replace(result, metric=f"f{beta}_score" if beta != 1.0 else "f1_score")
 
 
 def optimize_utility_binary(
