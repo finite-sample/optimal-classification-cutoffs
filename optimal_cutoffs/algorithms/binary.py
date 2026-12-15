@@ -33,7 +33,6 @@ def scipy_optimize(
     *,
     metric: str = "f1",
     sample_weight: ArrayLike | None = None,
-    require_proba: bool = True,
     comparison: str = ">",
     tolerance: float = 1e-10,
 ) -> OptimizationResult:
@@ -52,7 +51,6 @@ def scipy_optimize(
         sample_weight=sample_weight,
         comparison=comparison,
         tolerance=tolerance,
-        require_proba=require_proba,
     )
 
 
@@ -62,7 +60,6 @@ def gradient_ascent(
     *,
     metric: str = "f1",
     sample_weight: ArrayLike | None = None,
-    require_proba: bool = True,
     comparison: str = ">",
     tolerance: float = 1e-10,
 ) -> OptimizationResult:
@@ -81,5 +78,4 @@ def gradient_ascent(
         sample_weight=sample_weight,
         comparison=comparison,
         tolerance=tolerance,
-        require_proba=require_proba,
     )

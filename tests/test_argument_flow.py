@@ -107,3 +107,9 @@ def test_cost_cv_uses_metric_only_for_scoring():
         y, p, cv=2, metric="accuracy", mode="bayes", utility={"fp": -1, "fn": -1}
     )
     np.testing.assert_array_equal(scores, [1, 1])
+
+
+def test_inferred_macro_scoring_is_not_reported_as_explicit():
+    fit = optimize_thresholds(np.arange(3), P, average="none", method="independent")
+    assert "Using explicit averaging: macro" not in fit.notes
+    assert fit.average.value == "macro"

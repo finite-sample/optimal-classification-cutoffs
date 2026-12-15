@@ -190,11 +190,6 @@ def optimize_thresholds(
             )
     if inferred_task == Task.BINARY and average not in (Average.NONE, Average.AUTO):
         raise ValueError("Binary fitting uses one outcome. Omit average.")
-    if inferred_task != Task.BINARY and average == Average.NONE and mode != "bayes":
-        if inferred_task != Task.MULTICLASS or mode != "empirical":
-            raise ValueError("Use average='auto' for multiclass or multilabel scores")
-        average = Average.MACRO
-        all_notes.append("Using macro scoring for a single multiclass winner")
 
     if (
         mode == "empirical"
@@ -207,6 +202,13 @@ def optimize_thresholds(
     match average:
         case _ if inferred_task == Task.BINARY or mode == "bayes":
             inferred_average = Average.NONE
+        case Average.NONE:
+            if inferred_task != Task.MULTICLASS or mode != "empirical":
+                raise ValueError(
+                    "Use average='auto' for multiclass or multilabel scores"
+                )
+            inferred_average = Average.MACRO
+            all_notes.append("Using macro scoring for a single multiclass winner")
         case Average.AUTO if (
             inferred_task == Task.MULTICLASS
             and mode == "empirical"
