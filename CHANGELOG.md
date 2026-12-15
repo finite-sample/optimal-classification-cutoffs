@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Independent multiclass and multilabel fits now retain the solver used
+  per column in `diagnostics["solver_methods"]`. A partial fallback reports
+  `method="mixed"`. A shared micro cutoff reports one solver. Warnings
+  identify the affected columns or shared cutoff.
+- When SciPy fails, the fallback scan now uses the requested tolerance.
+  This can change the chosen cutoff between nearly equal scores.
+
 ## [5.0.0] - 2026-12-14
 
 ### Changed

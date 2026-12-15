@@ -116,6 +116,19 @@ component scores when available. Check ``fit.metric``, ``fit.method``,
 ``fit.diagnostics`` varies by method. For a policy created without data
 the exported score is null. The exported dictionary cannot predict.
 
+For independent empirical fits, ``fit.diagnostics["solver_methods"]`` gives
+the solver for each probability column in order. A shared multiclass
+micro cutoff has one entry, even though the fitted rule repeats that
+cutoff across classes. The fitted sequence is a tuple. The exported
+report uses a list.
+
+For example, if SciPy fails for class 0 and succeeds for classes 1 and 2,
+``fit.method`` is ``"mixed"`` and the solver sequence is
+``("sort_scan", "minimize", "minimize")``. If all three attempts fail,
+``fit.method`` is ``"sort_scan"``. Warnings identify the affected class or
+label by its zero-based column index. Check ``fit.rule`` separately to
+see how predictions are made.
+
 The fitted fields, cutoff values, scores and diagnostic entries are
 read-only. Previously, changing a cutoff in place could change predictions
 without updating the reported score. Use ``fit.thresholds.copy()`` for a

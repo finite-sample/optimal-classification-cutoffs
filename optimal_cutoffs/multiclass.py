@@ -18,7 +18,7 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 
-from .core import Average, OptimizationResult, Task
+from .core import Average, OptimizationResult, Task, report_binary_searches
 from .validation import validate_multiclass_classification
 
 if TYPE_CHECKING:
@@ -80,6 +80,7 @@ def optimize_ovr_independent(
     # Optimize each class vs rest independently
     optimal_thresholds = np.zeros(n_classes, dtype=np.float64)
 
+    searches = []
     for k in range(n_classes):
         # Create binary problem: class k vs rest
         y_true_k = (y_true == k).astype(int)
@@ -96,6 +97,7 @@ def optimize_ovr_independent(
             tolerance=tolerance,
         )
 
+        searches.append(result_k)
         optimal_thresholds[k] = result_k.thresholds[0]
 
     from .metrics_core import compute_multiclass_metrics_from_labels
@@ -105,7 +107,7 @@ def optimize_ovr_independent(
     score = compute_multiclass_metrics_from_labels(
         y_true, predict(y_score), metric, average, sample_weight, n_classes
     )
-    return OptimizationResult(
+    fit = OptimizationResult(
         thresholds=optimal_thresholds,
         scores=np.atleast_1d(score),
         predict=predict,
@@ -115,6 +117,7 @@ def optimize_ovr_independent(
         metric=f"{average}_{metric}_ovr_independent",
         n_classes=n_classes,
     )
+    return report_binary_searches(fit, searches)
 
 
 def optimize_ovr_margin(
@@ -299,7 +302,7 @@ def optimize_micro_multiclass(
         y_true, predict(y_score), metric, "micro", sample_weight, n_classes
     )
 
-    return OptimizationResult(
+    fit = OptimizationResult(
         thresholds=thresholds,
         scores=np.atleast_1d(score),
         average=Average.MICRO,
@@ -309,6 +312,7 @@ def optimize_micro_multiclass(
         metric=f"micro_{metric}",
         n_classes=n_classes,
     )
+    return report_binary_searches(fit, [result])
 
 
 def optimize_multiclass(

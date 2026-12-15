@@ -66,7 +66,9 @@ def optimize_thresholds(
             larger ones. "exact" requires enumeration, "coord_ascent" forces
             local search and "independent" fits one-vs-rest cutoffs. Multiclass
             prediction always returns one winner. Check result.rule for the
-            decision rule and result.method for the fitting strategy.
+            decision rule and result.method for the fitting strategy. A result
+            with method="mixed" used different solvers across columns. Inspect
+            result.diagnostics["solver_methods"] for their order.
         mode: "empirical" uses labels. "expected" optimizes F-beta from expected
             counts. "bayes" uses a utility or class costs. The latter two assume
             calibrated probabilities. Binary utility also overrides empirical F1.
@@ -331,7 +333,7 @@ def _empirical_thresholds(
             average=inferred_average,
         )
     else:
-        notes = [f"Using explicit method: {method}"]
+        notes = [f"Requested method: {method}"]
 
     if inferred_task == Task.BINARY:
         from .binary import optimize_metric_binary as solver
@@ -359,7 +361,6 @@ def _empirical_thresholds(
         return replace(result, notes=notes + result.notes)
     return replace(
         result,
-        method=method,
         average=inferred_average,
         metric=metric,
         notes=notes + result.notes,
