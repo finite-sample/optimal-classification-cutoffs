@@ -154,3 +154,19 @@ def test_unbounded_direct_binary_scores_need_a_scan():
             find_optimal_threshold(
                 labels, scores, strategy=strategy, require_probability=False
             )
+
+
+@pytest.mark.parametrize("average", ["macro", "weighted", "micro", "none", "auto"])
+def test_direct_averaging_forms_report_one_score(average):
+    from sklearn.metrics import f1_score
+
+    from optimal_cutoffs import Average
+
+    y = np.arange(3)
+    fit = find_optimal_threshold_multiclass(y, P, average=Average(average))
+    by_name = find_optimal_threshold_multiclass(y, P, average=average.upper())
+    assert fit.to_dict() == by_name.to_dict()
+    assert fit.scores.shape == (1,)
+    assert fit.score == pytest.approx(
+        f1_score(y, fit.predict(P), average=fit.average.value)
+    )

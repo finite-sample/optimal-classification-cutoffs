@@ -20,7 +20,7 @@ from dataclasses import replace
 import numpy as np
 from scipy import optimize
 
-from .core import OptimizationResult, Task, binary_decision
+from .core import Average, OptimizationResult, Task, binary_decision
 from .numba_utils import jit, numba_with_fallback
 from .validation import validate_binary_classification
 
@@ -441,7 +441,7 @@ def find_optimal_threshold_multiclass(
     pred_prob: np.ndarray,
     metric: str = "f1",
     method: str = "auto",
-    average: str = "macro",
+    average: Average | str = "macro",
     sample_weight: np.ndarray | None = None,
     comparison: str = ">",
     tolerance: float = 1e-10,
@@ -450,6 +450,8 @@ def find_optimal_threshold_multiclass(
     from .api import optimize_thresholds
 
     # This entry point defaults to independent decisions even for macro F1.
+    if isinstance(average, Average):
+        average = average.value
     if method == "auto" and average.lower() != "micro":
         method = "independent"
     return optimize_thresholds(
