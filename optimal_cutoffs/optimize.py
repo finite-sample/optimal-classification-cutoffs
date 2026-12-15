@@ -15,13 +15,14 @@ Key features:
 from __future__ import annotations
 
 import logging
+from dataclasses import replace
 
 import numpy as np
 from scipy import optimize
 
-from .core import OptimizationResult, Task, binary_decision
+from .core import Average, OptimizationResult, Task, binary_decision
 from .numba_utils import jit, numba_with_fallback
-from .validation import get_sample_weights, validate_binary_classification
+from .validation import validate_binary_classification
 
 logger = logging.getLogger(__name__)
 
@@ -281,12 +282,18 @@ def optimize_sort_scan(
     metric: str,
     weights: np.ndarray | None = None,
     operator: str = ">=",
+    tolerance: float = 1e-10,
 ) -> OptimizationResult:
     """Sort-and-scan optimization for piecewise-constant metrics."""
     from .piecewise import optimal_threshold_sortscan
 
     return optimal_threshold_sortscan(
-        labels, scores, metric, sample_weight=weights, inclusive=operator == ">="
+        labels,
+        scores,
+        metric,
+        sample_weight=weights,
+        inclusive=operator == ">=",
+        tolerance=tolerance,
     )
 
 
@@ -333,9 +340,17 @@ def optimize_scipy(
         optimal_score = -direction * objective(optimal_threshold)
     except Exception:
         logger.warning("Scipy optimization failed, falling back to sort_scan")
-        fallback = optimize_sort_scan(labels, scores, metric, weights, operator)
-        fallback.warnings.append("SciPy optimization failed. Used sort_scan instead.")
-        return fallback
+        fallback = optimize_sort_scan(
+            labels, scores, metric, weights, operator, tolerance=tol
+        )
+        return replace(
+            fallback,
+            warnings=[
+                *fallback.warnings,
+                "SciPy optimization failed. Used sort_scan instead.",
+            ],
+            diagnostics={**(fallback.diagnostics or {}), "fallback_from": "minimize"},
+        )
 
     return binary_decision(
         threshold=float(optimal_threshold),
@@ -426,182 +441,30 @@ def find_optimal_threshold_multiclass(
     pred_prob: np.ndarray,
     metric: str = "f1",
     method: str = "auto",
-    average: str = "macro",
+    average: Average | str = "macro",
     sample_weight: np.ndarray | None = None,
     comparison: str = ">",
     tolerance: float = 1e-10,
 ) -> OptimizationResult:
-    """Find optimal per-class thresholds for multiclass classification."""
-    from .validation import validate_multiclass_classification
+    """Fit independent cutoffs by default, or one shared cutoff for micro."""
+    from .api import optimize_thresholds
 
-    true_labs, pred_prob, _ = validate_multiclass_classification(true_labs, pred_prob)
-
-    if sample_weight is not None:
-        sample_weight = np.asarray(sample_weight, dtype=float)
-        if sample_weight.shape[0] != true_labs.shape[0]:
-            raise ValueError("sample_weight must have same length as true_labs")
-
-    n_samples, n_classes = pred_prob.shape
-
-    if method == "coord_ascent":
-        # Coordinate ascent supports weights now. Metric fixed to macro-F1.
-        if metric != "f1":
-            raise NotImplementedError(
-                "Coordinate ascent currently supports 'f1' metric only."
-            )
-        if comparison != ">":
-            # Argmax over shifted scores doesn't meaningfully support '>=' semantics
-            raise NotImplementedError(
-                "Coordinate ascent uses argmax(P - tau); '>' is required."
-            )
-
-        # Convert types for Numba
-        true_labs_int32 = np.asarray(true_labs, dtype=np.int32)
-        pred_prob_float64 = np.asarray(pred_prob, dtype=np.float64, order="C")
-        n_samples = len(true_labs_int32)
-        weights = get_sample_weights(sample_weight, n_samples)
-
-        thresholds, best_score, _ = coordinate_ascent_kernel(
-            true_labs_int32, pred_prob_float64, weights, max_iter=30, tol=1e-12
-        )
-
-        from .validation import make_margin_predictor
-
-        scores = np.full(n_classes, best_score, dtype=float)
-        return OptimizationResult(
-            thresholds=thresholds.astype(float),
-            scores=scores,
-            predict=make_margin_predictor(thresholds),
-            task=Task.MULTICLASS,
-            metric=metric,
-            n_classes=n_classes,
-        )
-
-    # Map method to binary optimization function
-    match method:
-        case "auto":
-            from .metrics_core import is_piecewise_metric
-
-            optimize_fn = (
-                optimize_sort_scan if is_piecewise_metric(metric) else optimize_scipy
-            )
-        case "sort_scan":
-            optimize_fn = optimize_sort_scan
-        case "scipy":
-            optimize_fn = optimize_scipy
-        case "gradient":
-            optimize_fn = optimize_gradient
-        case _:
-            optimize_fn = optimize_sort_scan
-
-    operator = ">=" if comparison == ">=" else ">"
-
-    if average == "micro":
-        # Build flat labels by vectorization
-        classes = np.arange(n_classes)
-        true_binary_flat = (
-            np.repeat(true_labs, n_classes) == np.tile(classes, n_samples)
-        ).astype(np.int8)
-        pred_prob_flat = pred_prob.ravel()
-
-        # Flattened weights if provided
-        sample_weight_flat = (
-            None if sample_weight is None else np.repeat(sample_weight, n_classes)
-        )
-
-        # Call optimization function directly based on selected method
-        if optimize_fn is optimize_scipy:
-            result = optimize_scipy(  # preen: allow-dropped-arg
-                true_binary_flat,
-                pred_prob_flat,
-                metric,
-                sample_weight_flat,
-                operator,
-                tol=tolerance,
-            )
-        elif optimize_fn is optimize_gradient:
-            result = optimize_gradient(
-                true_binary_flat,
-                pred_prob_flat,
-                metric,
-                sample_weight_flat,
-                operator,
-                tol=tolerance,
-            )
-        else:
-            result = optimize_fn(
-                true_binary_flat, pred_prob_flat, metric, sample_weight_flat, operator
-            )
-        optimal_threshold = result.thresholds[0]
-
-        from .validation import make_multiclass_predictor
-
-        thresholds = np.full(n_classes, optimal_threshold, dtype=float)
-        scores = np.full(n_classes, result.scores[0], dtype=float)
-
-        return OptimizationResult(
-            thresholds=thresholds,
-            scores=scores,
-            predict=make_multiclass_predictor(thresholds, operator),
-            task=Task.MULTICLASS,
-            metric=metric,
-            n_classes=n_classes,
-        )
-
-    # Macro/weighted/none: independent per-class thresholds (OvR)
-    optimal_thresholds = np.zeros(n_classes, dtype=float)
-    optimal_scores = np.zeros(n_classes, dtype=float)
-
-    true_binary_all = np.zeros((n_samples, n_classes), dtype=np.int8)
-    for c in range(n_classes):
-        true_binary_all[:, c] = (true_labs == c).astype(np.int8)
-
-    for c in range(n_classes):
-        # Call optimization function directly based on selected method
-        if optimize_fn is optimize_scipy:
-            result = optimize_scipy(  # preen: allow-dropped-arg
-                true_binary_all[:, c],
-                pred_prob[:, c],
-                metric,
-                sample_weight,
-                operator,
-                tol=tolerance,
-            )
-        elif optimize_fn is optimize_gradient:
-            result = optimize_gradient(
-                true_binary_all[:, c],
-                pred_prob[:, c],
-                metric,
-                sample_weight,
-                operator,
-                tol=tolerance,
-            )
-        else:
-            result = optimize_fn(
-                true_binary_all[:, c],
-                pred_prob[:, c],
-                metric,
-                sample_weight,
-                operator,
-            )
-        optimal_thresholds[c] = result.thresholds[0]
-        optimal_scores[c] = result.scores[0]
-
-    from .validation import make_multiclass_predictor
-
-    return OptimizationResult(
-        thresholds=optimal_thresholds,
-        scores=optimal_scores,
-        predict=make_multiclass_predictor(optimal_thresholds, operator),
+    # This entry point defaults to independent decisions even for macro F1.
+    if isinstance(average, Average):
+        average = average.value
+    if method == "auto" and average.lower() != "micro":
+        method = "independent"
+    return optimize_thresholds(
+        true_labs,
+        pred_prob,
         task=Task.MULTICLASS,
         metric=metric,
-        n_classes=n_classes,
+        method="minimize" if method == "scipy" else method,
+        average=average,
+        sample_weight=sample_weight,
+        comparison=comparison,
+        tolerance=tolerance,
     )
-
-
-# ============================================================================
-# Main API Functions
-# ============================================================================
 
 
 def find_optimal_threshold(
@@ -620,18 +483,15 @@ def find_optimal_threshold(
         if np.any((s < 0) | (s > 1)):
             raise ValueError("Scores must be in [0, 1] when require_probability=True")
 
-    if strategy == "auto":
-        from .metrics_core import is_piecewise_metric
+    from .binary import optimize_metric_binary
 
-        if is_piecewise_metric(metric):
-            return optimize_sort_scan(labels, scores, metric, weights, operator)
-        return optimize_scipy(labels, scores, metric, weights, operator, tol=tolerance)
-    if strategy == "sort_scan":
-        return optimize_sort_scan(labels, scores, metric, weights, operator)
-    if strategy == "scipy":
-        return optimize_scipy(labels, scores, metric, weights, operator, tol=tolerance)
-    if strategy == "gradient":
-        return optimize_gradient(
-            labels, scores, metric, weights, operator, tol=tolerance
-        )
-    return optimize_sort_scan(labels, scores, metric, weights, operator)
+    return optimize_metric_binary(
+        labels,
+        scores,
+        metric=metric,
+        sample_weight=weights,
+        comparison=operator,
+        method="minimize" if strategy == "scipy" else strategy,
+        require_proba=require_probability,
+        tolerance=tolerance,
+    )

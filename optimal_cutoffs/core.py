@@ -118,6 +118,9 @@ class OptimizationResult:
 
     def to_dict(self) -> dict[str, Any]:
         """Export decisions and aggregate diagnostics without the predictor."""
+        diagnostics = dict(self.diagnostics or {})
+        if "solver_methods" in diagnostics:
+            diagnostics["solver_methods"] = list(diagnostics["solver_methods"])
         return {
             "task": self.task.value,
             "method": self.method,
@@ -131,7 +134,7 @@ class OptimizationResult:
             "score": self.score if self.scores.size else None,
             "notes": self.notes.copy(),
             "warnings": self.warnings.copy(),
-            "diagnostics": dict(self.diagnostics or {}),
+            "diagnostics": diagnostics,
         }
 
     def summary(self) -> str:
@@ -148,6 +151,11 @@ class OptimizationResult:
             f"{rule} | {self.metric} scores {scores}",
         ]
         details = self.diagnostics or {}
+        if methods := details.get("solver_methods"):
+            if self.method == "mixed":
+                lines.append("Solvers in column order: " + ", ".join(methods))
+            elif self.method != methods[0]:
+                lines.append(f"Binary solver: {methods[0]}")
         if "independent_score" in details:
             lines.append(
                 f"Score {self.score:.6f} | independent cutoffs "
@@ -200,6 +208,34 @@ class OptimizationResult:
                 return (
                     f"OptimizationResult(task={self.task.value}, {self.metric}={score})"
                 )
+
+
+def report_binary_searches(
+    result: OptimizationResult, searches: list[OptimizationResult]
+) -> OptimizationResult:
+    """Keep one solver per independent cutoff or one for a pooled search."""
+    methods = tuple(search.method for search in searches)
+    kind = "class" if result.task == Task.MULTICLASS else "label"
+    warnings = []
+    for index, search in enumerate(searches):
+        scope = (
+            "shared cutoff" if result.average == Average.MICRO else f"{kind} {index}"
+        )
+        warnings.extend(f"{scope}: {warning}" for warning in search.warnings)
+
+    method = result.method
+    if len(set(methods)) > 1:
+        method = "mixed"
+    elif method not in {"independent", "micro"} or any(
+        "fallback_from" in (search.diagnostics or {}) for search in searches
+    ):
+        method = methods[0]
+    return replace(
+        result,
+        method=method,
+        warnings=result.warnings + warnings,
+        diagnostics={**(result.diagnostics or {}), "solver_methods": methods},
+    )
 
 
 def binary_decision(

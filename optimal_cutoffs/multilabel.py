@@ -16,7 +16,7 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 
-from .core import Average, OptimizationResult, Task
+from .core import Average, OptimizationResult, Task, report_binary_searches
 from .validation import make_label_predictor, validate_multilabel_inputs
 
 if TYPE_CHECKING:
@@ -81,6 +81,7 @@ def optimize_macro_multilabel(
     optimal_thresholds = np.zeros(n_labels, dtype=np.float64)
     optimal_scores = np.zeros(n_labels, dtype=np.float64)
 
+    searches = []
     for j in range(n_labels):
         # Extract binary problem for label j
         y_true_j = y_true[:, j]
@@ -97,13 +98,14 @@ def optimize_macro_multilabel(
             tolerance=tolerance,
         )
 
+        searches.append(result_j)
         optimal_thresholds[j] = result_j.thresholds[0]
         optimal_scores[j] = result_j.scores[0]
 
     # Macro average score
     macro_score = np.mean(optimal_scores)
 
-    return OptimizationResult(
+    fit = OptimizationResult(
         thresholds=optimal_thresholds,
         scores=np.array([macro_score], dtype=np.float64),
         predict=make_label_predictor(optimal_thresholds, comparison),
@@ -113,6 +115,7 @@ def optimize_macro_multilabel(
         average=Average.MACRO,
         n_classes=n_labels,
     )
+    return report_binary_searches(fit, searches)
 
 
 def optimize_micro_multilabel(

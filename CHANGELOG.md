@@ -7,6 +7,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Independent multiclass and multilabel fits now retain the solver used
+  per column in `diagnostics["solver_methods"]`. A partial fallback reports
+  `method="mixed"`. A shared micro cutoff reports one solver. Warnings
+  identify the affected columns or shared cutoff.
+- When SciPy fails, the fallback scan now uses the requested tolerance.
+  This can change the chosen cutoff between nearly equal scores.
+
+### Changed
+
+- The low-level `find_optimal_threshold_multiclass` helper still defaults
+  to independent cutoffs outside micro averaging. It now scores the
+  single-winner predictions and returns one aggregate score. Explicit
+  `minimize` runs SciPy. Unsupported methods such as multiclass `gradient`
+  raise an error. Use `sort_scan` for independent exact binary searches.
+- For `find_optimal_threshold`, use `strategy="sort_scan"` when
+  `require_probability=False`. Use the default probability validation for
+  SciPy and gradient searches. Unknown strategies now raise an error.
+
 ## [5.0.0] - 2026-12-14
 
 ### Changed
