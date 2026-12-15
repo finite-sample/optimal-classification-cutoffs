@@ -14,7 +14,7 @@ def exact_f1(
     *,
     beta: float = 1.0,
     sample_weight: ArrayLike | None = None,
-    **kwargs,
+    comparison: str = ">",
 ) -> OptimizationResult:
     """Exact F-beta optimization using O(n log n) sort-and-scan.
 
@@ -23,7 +23,7 @@ def exact_f1(
     from ..binary import optimize_f1_binary
 
     return optimize_f1_binary(
-        y_true, y_score, beta=beta, sample_weight=sample_weight, **kwargs
+        y_true, y_score, beta=beta, sample_weight=sample_weight, comparison=comparison
     )
 
 
@@ -33,21 +33,24 @@ def scipy_optimize(
     *,
     metric: str = "f1",
     sample_weight: ArrayLike | None = None,
-    **kwargs,
+    comparison: str = ">",
+    tolerance: float = 1e-10,
 ) -> OptimizationResult:
     """General metric optimization using scipy.optimize.
 
     Moved from optimize_metric_binary() with method="minimize".
     """
-    from ..binary import optimize_metric_binary
+    from ..api import optimize_thresholds
 
-    return optimize_metric_binary(
+    return optimize_thresholds(
         y_true,
         y_score,
+        task="binary",
         metric=metric,
         method="minimize",
         sample_weight=sample_weight,
-        **kwargs,
+        comparison=comparison,
+        tolerance=tolerance,
     )
 
 
@@ -57,19 +60,22 @@ def gradient_ascent(
     *,
     metric: str = "f1",
     sample_weight: ArrayLike | None = None,
-    **kwargs,
+    comparison: str = ">",
+    tolerance: float = 1e-10,
 ) -> OptimizationResult:
     """Gradient ascent optimization.
 
     Moved from optimize_metric_binary() with method="gradient".
     """
-    from ..binary import optimize_metric_binary
+    from ..api import optimize_thresholds
 
-    return optimize_metric_binary(
+    return optimize_thresholds(
         y_true,
         y_score,
+        task="binary",
         metric=metric,
         method="gradient",
         sample_weight=sample_weight,
-        **kwargs,
+        comparison=comparison,
+        tolerance=tolerance,
     )

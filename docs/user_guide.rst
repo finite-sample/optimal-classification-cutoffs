@@ -140,3 +140,21 @@ The public namespaces are :doc:`metrics <api/metrics>` for scoring and
 registration, :doc:`cv <api/cv>` for evaluating cutoffs, ``bayes`` for
 cost policies and ``algorithms`` for direct access to individual solvers.
 Start with the two top-level functions in :doc:`quickstart`.
+
+How fitting options work
+------------------------
+
+A named algorithm fixes the task or rule and sends the remaining options
+through the same validation as ``optimize_thresholds``. For example,
+``algorithms.ovr_independent`` fixes independent multiclass cutoffs.
+Its ``method`` chooses the binary classification optimizer used for each class.
+Cross-validation fits on the training rows and scores the predictions on
+the held-out rows.
+
+* For binary scores, omit ``average``. For scores outside [0, 1], use
+  ``require_proba=False`` with ``method="sort_scan"``.
+* A multiclass micro fit shares one cutoff. Multilabel micro fitting tunes
+  several cutoffs against pooled counts.
+* For expected F1, omit ``tolerance``. For a cost or utility rule, omit
+  search settings and averaging. In cross-validation, ``metric`` still
+  determines how to evaluate that rule.

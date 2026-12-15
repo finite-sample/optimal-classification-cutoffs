@@ -15,22 +15,26 @@ def macro_independent(
     metric: str = "f1",
     method: str = "auto",
     sample_weight: ArrayLike | None = None,
-    **kwargs,
+    comparison: str = ">",
+    tolerance: float = 1e-10,
 ) -> OptimizationResult:
     """Independent per-label optimization (macro averaging).
 
     Each label optimized separately as binary problem.
     Moved from optimize_macro_multilabel().
     """
-    from ..multilabel import optimize_macro_multilabel
+    from ..api import _independent_method, optimize_thresholds
 
-    return optimize_macro_multilabel(
+    return optimize_thresholds(
         y_true,
         y_score,
+        task="multilabel",
         metric=metric,
-        method=method,
+        method=_independent_method(method),
         sample_weight=sample_weight,
-        **kwargs,
+        comparison=comparison,
+        tolerance=tolerance,
+        average="macro",
     )
 
 
@@ -41,20 +45,25 @@ def micro_coordinate_ascent(
     metric: str = "f1",
     max_iter: int = 30,
     sample_weight: ArrayLike | None = None,
-    **kwargs,
+    comparison: str = ">",
+    tolerance: float = 1e-10,
 ) -> OptimizationResult:
     """Coordinate ascent for coupled multilabel optimization (micro averaging).
 
     Thresholds coupled through global TP/FP/FN counts.
     Moved from optimize_micro_multilabel().
     """
-    from ..multilabel import optimize_micro_multilabel
+    from ..api import optimize_thresholds
 
-    return optimize_micro_multilabel(
+    return optimize_thresholds(
         y_true,
         y_score,
+        task="multilabel",
         metric=metric,
-        max_iter=max_iter,
+        method="coordinate_ascent",
         sample_weight=sample_weight,
-        **kwargs,
+        comparison=comparison,
+        tolerance=tolerance,
+        average="micro",
+        max_iter=max_iter,
     )

@@ -299,11 +299,13 @@ def expected_fbeta(
 ) -> OptimizationResult:
     """Optimize expected counts per label or pooled across all labels."""
     from .validation import (
+        _validate_comparison_operator,
         get_sample_weights,
         make_label_predictor,
         make_multiclass_predictor,
     )
 
+    _validate_comparison_operator(comparison)
     joint = task == Task.MULTICLASS and average in (Average.MACRO, Average.WEIGHTED)
     if joint and method == "sort_scan":
         method = "independent"

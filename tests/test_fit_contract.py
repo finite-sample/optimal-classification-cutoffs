@@ -15,6 +15,7 @@ from optimal_cutoffs import (
     optimize_decisions,
     optimize_thresholds,
 )
+from optimal_cutoffs.multiclass import optimize_multiclass
 
 P = np.array([[0.8, 0.1, 0.1], [0.45, 0.4, 0.15], [0.1, 0.1, 0.8]])
 Y = np.arange(3)
@@ -160,3 +161,19 @@ def test_independent_comparison_at_each_fitted_boundary():
         boundary = fit.thresholds[1]
         p = np.array([[0.55, boundary, 0.45 - boundary]])
         np.testing.assert_array_equal(fit.predict(p), [winner])
+
+
+@pytest.mark.parametrize("average", ["macro", "weighted", "micro"])
+def test_multiclass_gradient_never_silently_runs_a_scan(average):
+    for fit in (optimize_thresholds, optimize_multiclass):
+        with pytest.raises(ValueError, match='method="sort_scan"'):
+            fit(Y, P, average=average, method="gradient")
+
+
+@pytest.mark.parametrize("average", ["macro", "weighted", "micro"])
+@pytest.mark.parametrize("method", ["minimize", "sort_scan", "unique_scan"])
+def test_multiclass_entry_points_use_the_same_solver(average, method):
+    direct = optimize_multiclass(Y, P, average=average, method=method)
+    public = optimize_thresholds(Y, P, average=average, method=method)
+    np.testing.assert_array_equal(direct.thresholds, public.thresholds)
+    np.testing.assert_array_equal(direct.predict(P), public.predict(P))

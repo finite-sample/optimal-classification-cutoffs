@@ -19,7 +19,7 @@ from .core import (
     select_average_with_explanation,
     select_method_with_explanation,
 )
-from .validation import observed_labels, resolve_task
+from .validation import _validate_comparison_operator, observed_labels, resolve_task
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -32,8 +32,8 @@ def optimize_thresholds(
     y_score: ArrayLike,
     *,
     metric: str = "f1",
-    task: Task = Task.AUTO,
-    average: Average = Average.AUTO,
+    task: Task | str = Task.AUTO,
+    average: Average | str = Average.AUTO,
     method: str = "auto",
     mode: str = "empirical",
     sample_weight: ArrayLike | None = None,
@@ -132,29 +132,15 @@ def optimize_thresholds(
             "optimize_thresholds() got an unexpected keyword argument 'bayes'"
         )
 
-    # Validate comparison operator
-    if comparison not in [">", ">="]:
-        raise ValueError(
-            f"Invalid comparison operator: {comparison}. Must be '>' or '>='"
-        )
+    _validate_comparison_operator(comparison)
 
     # Validate expected mode requirements
     if mode == "expected" and metric not in ["f1", "fbeta"]:
         raise ValueError("mode='expected' currently supports F-beta only")
 
-    # Handle deprecated method mappings
-    method_mappings = {
-        "unique_scan": "sort_scan",  # Map deprecated unique_scan to sort_scan
-    }
-    if method in method_mappings:
-        method = method_mappings[method]
-
-    # Validate deprecated/invalid methods
-    deprecated_methods = [
-        "dinkelbach",
-        "smart_brute",
-    ]  # Reject these deprecated methods
-    if method in deprecated_methods:
+    if method == "unique_scan":
+        method = "sort_scan"
+    if method in {"dinkelbach", "smart_brute"}:
         raise ValueError(f"Invalid optimization method: '{method}' is deprecated")
 
     # Validate metric exists
@@ -180,8 +166,31 @@ def optimize_thresholds(
         sample_weight = np.asarray(sample_weight)
 
     inferred_task, all_notes, all_warnings = resolve_task(task, labels, y_score)
-    # Solvers already validate vectors. Only the public interface also accepts
-    # one-hot targets, just as cross-validation does.
+    costs = fp_costs is not None or fn_costs is not None
+    if costs and (mode != "bayes" or inferred_task != Task.MULTICLASS):
+        raise ValueError(
+            "Use mode='bayes' with multiclass scores for fp_costs and fn_costs"
+        )
+    if utility is not None and inferred_task != Task.BINARY:
+        raise ValueError("utility requires binary scores")
+    if (mode != "empirical" or utility is not None) and tolerance != 1e-10:
+        raise ValueError("tolerance applies only to empirical threshold searches")
+    if mode == "bayes" or (mode == "empirical" and utility is not None):
+        if kwargs:
+            raise TypeError(f"Unsupported utility or cost options: {sorted(kwargs)}")
+        if method != "auto" or metric != "f1":
+            raise ValueError(
+                "Cost and utility rules do not use a search method or metric"
+            )
+        if average not in (Average.AUTO, Average.NONE):
+            raise ValueError("Cost and utility rules do not average class metrics")
+        if inferred_task == Task.MULTICLASS and comparison != ">":
+            raise ValueError(
+                "Multiclass Bayes decisions compare costs. Omit comparison."
+            )
+    if inferred_task == Task.BINARY and average not in (Average.NONE, Average.AUTO):
+        raise ValueError("Binary fitting uses one outcome. Omit average.")
+
     if (
         mode == "empirical"
         and inferred_task == Task.MULTICLASS
@@ -193,6 +202,13 @@ def optimize_thresholds(
     match average:
         case _ if inferred_task == Task.BINARY or mode == "bayes":
             inferred_average = Average.NONE
+        case Average.NONE:
+            if inferred_task != Task.MULTICLASS or mode != "empirical":
+                raise ValueError(
+                    "Use average='auto' for multiclass or multilabel scores"
+                )
+            inferred_average = Average.MACRO
+            all_notes.append("Using macro scoring for a single multiclass winner")
         case Average.AUTO if (
             inferred_task == Task.MULTICLASS
             and mode == "empirical"
@@ -252,13 +268,13 @@ def optimize_thresholds(
         result = _empirical_thresholds(
             np.asarray(labels),
             y_score,
-            inferred_task,
-            inferred_average,
-            metric,
-            method,
-            sample_weight,
-            comparison,
-            tolerance,
+            inferred_task=inferred_task,
+            inferred_average=inferred_average,
+            metric=metric,
+            method=method,
+            sample_weight=sample_weight,
+            comparison=comparison,
+            tolerance=tolerance,
             **kwargs,
         )
     details = result.diagnostics
@@ -280,9 +296,21 @@ def optimize_thresholds(
     )
 
 
+def _independent_method(method: str) -> str:
+    """Keep named independent algorithms from selecting a coupled rule."""
+    if method in {"auto", "independent"}:
+        return "independent"
+    if method in {"sort_scan", "unique_scan", "minimize", "gradient"}:
+        return method
+    raise ValueError(
+        'Independent fits require a binary solver. Use method="sort_scan".'
+    )
+
+
 def _empirical_thresholds(
     y_true: NDArray,
     y_score: NDArray,
+    *,
     inferred_task: Task,
     inferred_average: Average,
     metric: str,
@@ -293,6 +321,8 @@ def _empirical_thresholds(
     **kwargs,
 ) -> OptimizationResult:
     """Select a search method only when optimizing against observed labels."""
+    if inferred_task == Task.MULTILABEL and method == "coord_ascent":
+        method = "coordinate_ascent"
     if method == "auto":
         method, notes = select_method_with_explanation(
             inferred_task,
@@ -310,9 +340,9 @@ def _empirical_thresholds(
 
         kwargs["average"] = inferred_average
     else:
-        from .multilabel import optimize_multilabel as solver
+        from .multilabel import _fit_multilabel as solver
 
-        kwargs["average"] = inferred_average.value
+        kwargs["average"] = inferred_average
 
     result = solver(
         y_true,
