@@ -340,6 +340,8 @@ def optimize_multiclass(
             - "auto": For macro, uses coord_ascent (margin rule)
             - "coord_ascent": Margin rule with coordinate ascent
             - "independent": Independent per-class optimization (OvR)
+            - "sort_scan" or "minimize": Search each class separately, or use
+              a single shared cutoff for micro averaging.
         sample_weight: Sample weights. Shape: (n_samples,). Optional.
         comparison: Comparison operator. Defaults to ">".
         tolerance: Numerical tolerance. Defaults to 1e-10.
@@ -349,6 +351,8 @@ def optimize_multiclass(
 
     Raises:
         ValueError: If `average` or `method` is not one of the supported values.
+        NotImplementedError: If the largest-margin rule is used with ">=".
+            For inclusive cutoffs, use method="independent", comparison=">=".
 
     Examples:
         >>> # Margin rule (single-label, coordinate ascent)
@@ -373,8 +377,8 @@ def optimize_multiclass(
             len(np.asarray(y_true)),
             average=Average(average),
         )
-    elif method in {"gradient", "unique_scan"} and average != "micro":
-        method = "independent"
+    elif method == "unique_scan":
+        method = "sort_scan"
     return _fit_multiclass(
         y_true,
         y_score,
@@ -400,6 +404,11 @@ def _fit_multiclass(
     **kwargs,
 ) -> OptimizationResult:
     """Select the prediction rule before passing a search method to each binary fit."""
+    if method == "gradient":
+        raise ValueError(
+            "Invalid optimization method for multiclass classification: "
+            'gradient. Use method="sort_scan" for a cutoff search.'
+        )
     if average == Average.MICRO:
         if method not in {"micro", "sort_scan", "minimize"}:
             raise ValueError("Micro averaging requires a shared-cutoff method")
