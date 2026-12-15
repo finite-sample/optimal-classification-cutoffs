@@ -94,18 +94,22 @@ def test_multiclass_indicators_require_exactly_one_positive(row):
             fn(labels, P, task="multiclass")
 
 
-@pytest.mark.parametrize("mode", ["binary", "margin", "joint"])
-def test_copy_and_export_preserve_fitted_values(mode):
-    fit, scores = {
-        "binary": (optimize_thresholds([0, 1], [0.1, 0.9]), [0.1, 0.9]),
-        "margin": (optimize_thresholds(Y, P), P),
-        "joint": (optimize_thresholds(None, P, mode="expected"), P),
-    }[mode]
+@pytest.mark.parametrize(
+    ("labels", "scores", "mode"),
+    [
+        pytest.param([0, 1], [0.1, 0.9], "empirical", id="binary"),
+        pytest.param(Y, P, "empirical", id="margin"),
+        pytest.param(None, P, "expected", id="joint"),
+    ],
+)
+def test_copy_and_export_preserve_fitted_values(labels, scores, mode):
+    fit = optimize_thresholds(labels, scores, mode=mode)
     clone = copy.deepcopy(fit)
     np.testing.assert_array_equal(clone.predict(scores), fit.predict(scores))
     assert clone.to_dict() == fit.to_dict()
-    assert not clone.thresholds.flags.writeable
-    assert not clone.scores.flags.writeable
+    for values in (clone.thresholds, clone.scores):
+        with pytest.raises(ValueError, match="read-only"):
+            values[...] = 0
     clone.notes.append("Review")
     assert "Review" not in fit.notes
     assert dataclasses.asdict(fit)["diagnostics"] == fit.diagnostics
