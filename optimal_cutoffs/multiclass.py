@@ -343,7 +343,9 @@ def optimize_multiclass(
             - "sort_scan" or "minimize": Search each class separately, or use
               a single shared cutoff for micro averaging.
         sample_weight: Sample weights. Shape: (n_samples,). Optional.
-        comparison: Comparison operator. Defaults to ">".
+        comparison: Defaults to ">". The largest-margin rule raises
+            NotImplementedError for ">=". For inclusive cutoffs, use
+            method="independent", comparison=">=".
         tolerance: Numerical tolerance. Defaults to 1e-10.
 
     Returns:
@@ -351,8 +353,6 @@ def optimize_multiclass(
 
     Raises:
         ValueError: If `average` or `method` is not one of the supported values.
-        NotImplementedError: If the largest-margin rule is used with ">=".
-            For inclusive cutoffs, use method="independent", comparison=">=".
 
     Examples:
         >>> # Margin rule (single-label, coordinate ascent)
