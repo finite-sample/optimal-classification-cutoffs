@@ -5,7 +5,7 @@ build-backend = "uv_build"
 [project]
 name = "optimal-classification-cutoffs"
 version = "5.0.0"
-description = "Utilities for computing optimal classification cutoffs for binary and multiclass classification"
+description = "Choose classification cutoffs that maximize F1 or another metric, or minimize a cost matrix, from validation data"
 readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE"]
@@ -41,6 +41,7 @@ Homepage = "https://github.com/finite-sample/optimal-classification-cutoffs"
 Documentation = "https://finite-sample.github.io/optimal-classification-cutoffs/"
 Repository = "https://github.com/finite-sample/optimal-classification-cutoffs"
 Changelog = "https://github.com/finite-sample/optimal-classification-cutoffs/blob/master/CHANGELOG.md"
+Issues = "https://github.com/finite-sample/optimal-classification-cutoffs/issues"
 
 [tool.uv.build-backend]
 module-name = "optimal_cutoffs"
