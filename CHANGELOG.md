@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `find_optimal_threshold` and `optimize_metric_binary` reject an unknown
+  metric with `ValueError` on every solver; the SciPy path raised a bare
+  `KeyError`. An unsupported comparison such as `"<"` now raises
+  `ValueError` instead of silently fitting with `">"`.
 - Independent multiclass and multilabel fits now retain the solver used
   per column in `diagnostics["solver_methods"]`. A partial fallback reports
   `method="mixed"`. A shared micro cutoff reports one solver. Warnings

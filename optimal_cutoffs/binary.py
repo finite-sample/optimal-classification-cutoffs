@@ -19,7 +19,11 @@ from typing import TYPE_CHECKING
 import numpy as np
 
 from .core import Task, binary_decision, select_method_with_explanation
-from .validation import _validate_comparison_operator, validate_binary_classification
+from .validation import (
+    _validate_comparison_operator,
+    _validate_metric_name,
+    validate_binary_classification,
+)
 
 if TYPE_CHECKING:
     from numpy.typing import ArrayLike
@@ -185,6 +189,12 @@ def optimize_metric_binary(
     """
     from .optimize import optimize_gradient, optimize_scipy
     from .piecewise import optimal_threshold_sortscan
+
+    # Validate before dispatch: the SciPy path indexes METRICS directly, and
+    # the scan paths read only comparison == ">=", so a typo would otherwise
+    # raise KeyError or silently become ">".
+    _validate_metric_name(metric)
+    _validate_comparison_operator(comparison)
 
     y_true = np.asarray(y_true)
     y_score = np.asarray(y_score)
