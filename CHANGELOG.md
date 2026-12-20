@@ -29,6 +29,11 @@ API is unaffected apart from the fixes below.
   - `average="MICRO"` in any letter case fits one shared cutoff, as
     `"micro"` does; it fitted independent cutoffs.
   - accepts one-hot encoded labels.
+  - `method="micro"` requires micro averaging and selects it when
+    `average="auto"`; it fitted independent cutoffs before, including with
+    `average="auto"`, so those cutoffs change to one shared cutoff.
+    `method="micro"` with `"macro"`, `"weighted"` or `"none"`, and
+    `method="independent"` with `"micro"`, now raise `ValueError`.
   - raises `ValueError` for `comparison="<"` (fitted as `">"` before), an
     unknown `average` (accepted before), `method="coord_ascent"` with
     `average="micro"` (fitted before), and unsupported methods such as
@@ -38,10 +43,11 @@ API is unaffected apart from the fixes below.
     steps, so SciPy can settle on a worse cutoff than the scan (weighted F1
     0.591 to 0.528 in one example); use `strategy="sort_scan"` for the
     exact optimum.
-  - The exact scan places the cutoff by the requested tolerance instead of
-    the midpoint (0.41 instead of 0.405 for scores 0.4 and 0.41 with
-    tolerance 0.1). Fitted predictions are unchanged; new scores between
-    the two can be classified differently.
+  - The exact scan honors the requested tolerance: when adjacent scores
+    differ by no more than it, the cutoff can be a boundary score instead
+    of their midpoint (0.41 instead of 0.405 for scores 0.4 and 0.41 with
+    tolerance 0.1 and `>=`). Fitted predictions are unchanged; new scores
+    between the two can be classified differently.
   - Unknown strategies raise an error. With `require_probability=False`,
     use `strategy="sort_scan"`; SciPy and gradient searches need the
     default probability validation.
