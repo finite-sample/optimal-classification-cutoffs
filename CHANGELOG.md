@@ -7,6 +7,54 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [6.0.0] - 2026-12-19
+
+### Changed
+
+Breaking for callers of the low-level helpers in `optimal_cutoffs.optimize`.
+They are importable but not in the package's `__all__`; code that calls them
+can now get different cutoffs, scores or errors. The `optimize_thresholds`
+API is unaffected apart from the fixes below.
+
+- `find_optimal_threshold_multiclass`:
+  - scores the single-winner predictions and returns one aggregate score, so
+    `.scores` has one entry instead of one per class; code indexing
+    `fit.scores[k]` breaks. A reported recall can change accordingly (1.0
+    from averaged per-class binary recalls became 0.458 in one example).
+  - `method="coord_ascent"` honors `average` and the requested tolerance; it
+    optimized macro F1 with a fixed 1e-12 tolerance. With
+    `average="weighted"` and sample weights the cutoffs and predictions can
+    change entirely, and the reported score is now the true weighted F1.
+  - Explicit `method="minimize"` runs SciPy; it ran the exact scan.
+  - `average="MICRO"` in any letter case fits one shared cutoff, as
+    `"micro"` does; it fitted independent cutoffs.
+  - accepts one-hot encoded labels.
+  - `method="micro"` requires micro averaging and selects it when
+    `average="auto"`; it fitted independent cutoffs before, including with
+    `average="auto"`, so those cutoffs change to one shared cutoff.
+    `method="micro"` with `"macro"`, `"weighted"` or `"none"`, and
+    `method="independent"` with `"micro"`, now raise `ValueError`.
+  - raises `ValueError` for `comparison="<"` (fitted as `">"` before), an
+    unknown `average` (accepted before), `method="coord_ascent"` with
+    `average="micro"` (fitted before), and unsupported methods such as
+    `gradient`. Use `sort_scan` for independent exact binary searches.
+- `find_optimal_threshold`:
+  - `strategy="minimize"` runs SciPy; it ran the exact scan. F1 changes in
+    steps, so SciPy can settle on a worse cutoff than the scan (weighted F1
+    0.591 to 0.528 in one example); use `strategy="sort_scan"` for the
+    exact optimum.
+  - The exact scan honors the requested tolerance: when adjacent scores
+    differ by no more than it, the cutoff can be a boundary score instead
+    of their midpoint (0.41 instead of 0.405 for scores 0.4 and 0.41 with
+    tolerance 0.1 and `>=`). Fitted predictions are unchanged; new scores
+    between the two can be classified differently.
+  - Unknown strategies raise an error. With `require_probability=False`,
+    use `strategy="sort_scan"`; SciPy and gradient searches need the
+    default probability validation.
+- Exported notes for an explicitly requested empirical method read
+  "Requested method" instead of "Using explicit method".
+- PyPI metadata describes the package by its task.
+
 ### Fixed
 
 - `find_optimal_threshold` and `optimize_metric_binary` reject an unknown
@@ -19,17 +67,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   identify the affected columns or shared cutoff.
 - When SciPy fails, the fallback scan now uses the requested tolerance.
   This can change the chosen cutoff between nearly equal scores.
-
-### Changed
-
-- The low-level `find_optimal_threshold_multiclass` helper still defaults
-  to independent cutoffs outside micro averaging. It now scores the
-  single-winner predictions and returns one aggregate score. Explicit
-  `minimize` runs SciPy. Unsupported methods such as multiclass `gradient`
-  raise an error. Use `sort_scan` for independent exact binary searches.
-- For `find_optimal_threshold`, use `strategy="sort_scan"` when
-  `require_probability=False`. Use the default probability validation for
-  SciPy and gradient searches. Unknown strategies now raise an error.
 
 ## [5.0.0] - 2026-12-14
 

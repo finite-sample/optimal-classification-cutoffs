@@ -4,7 +4,7 @@ build-backend = "uv_build"
 
 [project]
 name = "optimal-classification-cutoffs"
-version = "5.0.0"
+version = "6.0.0"
 description = "Choose classification cutoffs that maximize F1 or another metric, or minimize a cost matrix, from validation data"
 readme = "README.md"
 license = "MIT"
