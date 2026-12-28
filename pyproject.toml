@@ -149,6 +149,7 @@ test = [
     "hypothesis>=6.0",
     "psutil>=5.0",
     "matplotlib>=3.10.7",
+    "pillow",
     "pandas>=2.3.3",
 ]
 
@@ -160,6 +161,14 @@ all = [
     "scikit-optimize>=0.9.0",
     "psutil>=5.0"
 ]
+
+[tool.uv.sources]
+# Use the upstream GHSA-rr9w-vmjp-9cg9 fix until a patched wheel ships.
+pillow = { url = "https://github.com/python-pillow/Pillow/archive/f1d7ae17507a9131ee5f7599dd045a6ef4d40e08.tar.gz" }
+
+[tool.uv.config-settings-package]
+# The gallery writes PNGs. Building from source need not require libjpeg.
+pillow = { jpeg = "disable" }
 
 [tool.pydoclint]
 style = "google"
