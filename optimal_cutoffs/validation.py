@@ -1,11 +1,14 @@
 """validation.py - Simple, direct validation with fail-fast semantics."""
 
 import logging
+from typing import TYPE_CHECKING
 
 import numpy as np
-from numpy.typing import ArrayLike, NDArray
 
 from .core import FittedRule, Task, infer_task_with_explanation
+
+if TYPE_CHECKING:
+    from numpy.typing import ArrayLike, NDArray
 
 logger = logging.getLogger(__name__)
 

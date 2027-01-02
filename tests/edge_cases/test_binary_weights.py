@@ -439,7 +439,7 @@ class TestWeightMethodConsistency:
                 f"unique_scan={f1_brute:.12f}"
             )
 
-        except (ValueError, NotImplementedError):
+        except ValueError, NotImplementedError:
             # Some method/metric combinations might not support weights
             pass
 

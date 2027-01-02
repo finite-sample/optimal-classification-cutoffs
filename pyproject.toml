@@ -10,15 +10,15 @@ readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE"]
 dependencies = [
-    "numpy>=2.1.0",
-    "scipy>=1.14.1",
-    "scikit-learn>=1.5.2",
+    "numpy>=2.3.2",
+    "scipy>=1.16.1",
+    "scikit-learn>=1.7.2",
     "frozendict>=2.5.1",
 ]
 authors = [
     {name = "Gaurav Sood"}
 ]
-requires-python = ">=3.13"
+requires-python = ">=3.14"
 keywords = [
   "classification",
   "threshold",
@@ -31,8 +31,8 @@ classifiers = [
   "Development Status :: 4 - Beta",
   "Intended Audience :: Science/Research",
   "Programming Language :: Python :: 3",
-  "Programming Language :: Python :: 3.13",
   "Programming Language :: Python :: 3.14",
+  "Programming Language :: Python :: 3.15",
   "Topic :: Scientific/Engineering :: Mathematics",
 ]
 
@@ -49,7 +49,7 @@ module-root = "."
 
 [tool.ruff]
 line-length = 88
-target-version = "py313"
+target-version = "py314"
 exclude = [
     "docs/",
 ]

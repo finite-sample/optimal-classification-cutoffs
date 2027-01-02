@@ -4,12 +4,14 @@ Advanced algorithms for optimizing expected values of metrics
 under probability distributions.
 """
 
-from typing import Literal
+from typing import TYPE_CHECKING, Literal
 
 import numpy as np
-from numpy.typing import ArrayLike
 
-from ..core import OptimizationResult
+if TYPE_CHECKING:
+    from numpy.typing import ArrayLike
+
+    from ..core import OptimizationResult
 
 
 def dinkelbach_fbeta_multilabel(

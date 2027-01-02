@@ -246,7 +246,7 @@ class TestTiedProbabilityHandling:
                 threshold = result.threshold
                 results[method] = threshold
                 assert_valid_threshold(threshold)
-            except (ValueError, NotImplementedError):
+            except ValueError, NotImplementedError:
                 # Some methods might not support all cases
                 continue
 
