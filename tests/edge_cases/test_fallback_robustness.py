@@ -153,7 +153,7 @@ class TestOptimizationMethodFallbacks:
                 score = result.score
                 assert_valid_threshold(threshold)
                 assert_valid_metric_score(score, "f1")
-            except (ValueError, NotImplementedError):
+            except ValueError, NotImplementedError:
                 # Some methods might not be implemented
                 continue
 

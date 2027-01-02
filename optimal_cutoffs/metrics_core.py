@@ -3,10 +3,9 @@
 from collections.abc import Callable
 from dataclasses import dataclass
 from functools import lru_cache
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
-from numpy.typing import ArrayLike, NDArray
 
 from .validation import (
     _validate_comparison_operator,
@@ -14,6 +13,9 @@ from .validation import (
     validate_multiclass_classification,
     validate_threshold,
 )
+
+if TYPE_CHECKING:
+    from numpy.typing import ArrayLike, NDArray
 
 # ============================================================================
 # Metric Registry

@@ -494,6 +494,6 @@ class TestDinkelbachEdgeCases:
                 score = result.score
                 assert 0 <= threshold <= 1
                 assert 0 <= score <= 1
-            except (ValueError, NotImplementedError):
+            except ValueError, NotImplementedError:
                 # If not supported, that's also acceptable
                 pass

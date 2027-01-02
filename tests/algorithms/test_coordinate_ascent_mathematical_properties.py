@@ -45,7 +45,7 @@ def _compute_exclusive_f1(labels, probs, thresholds, comparison=">"):
         return multiclass_metric_single_label(
             labels, probs, thresholds, metric_name="f1", comparison=comparison
         )
-    except (NotImplementedError, ValueError):
+    except NotImplementedError, ValueError:
         # Fallback manual computation
         scores = probs - thresholds.reshape(1, -1)
         predicted_classes = np.argmax(scores, axis=1)

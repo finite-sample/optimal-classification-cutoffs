@@ -151,7 +151,7 @@ class TestLongRunningScenarios:
                         results[method][metric].append(score)
                         times[method][metric].append(execution_time)
 
-                    except (ValueError, NotImplementedError):
+                    except ValueError, NotImplementedError:
                         # Method/metric combination might not be available
                         continue
 
@@ -212,7 +212,7 @@ class TestLongRunningScenarios:
                         else:
                             assert_valid_threshold(thresholds)
 
-                    except (AttributeError, TypeError, ValueError):
+                    except AttributeError, TypeError, ValueError:
                         # Multiclass optimization might not be available or
                         # might return different format
                         continue

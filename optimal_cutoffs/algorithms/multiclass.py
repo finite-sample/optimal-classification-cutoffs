@@ -3,9 +3,12 @@
 Specific algorithms moved from the top-level API.
 """
 
-from numpy.typing import ArrayLike
+from typing import TYPE_CHECKING
 
-from ..core import OptimizationResult
+if TYPE_CHECKING:
+    from numpy.typing import ArrayLike
+
+    from ..core import OptimizationResult
 
 
 def ovr_independent(

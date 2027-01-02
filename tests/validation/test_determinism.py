@@ -135,7 +135,7 @@ class TestBasicDeterminism:
                 )
                 results.append(result.threshold)
 
-            except (ValueError, NotImplementedError):
+            except ValueError, NotImplementedError:
                 pytest.skip("Weighted optimization not supported")
 
         if len(results) > 1:

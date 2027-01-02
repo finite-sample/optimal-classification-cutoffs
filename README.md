@@ -12,7 +12,7 @@ Choose a classification cutoff from labeled validation data, tune F1 from calibr
 
 ## Installation
 
-Use Python 3.13 or later.
+Use Python 3.14 or later.
 
 ```bash
 python -m pip install optimal-classification-cutoffs

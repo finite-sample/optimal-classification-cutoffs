@@ -4,11 +4,15 @@ Clean interface for cost-based optimization without the complexity
 of the original BayesOptimal class hierarchy.
 """
 
-import numpy as np
-from numpy.typing import NDArray
+from typing import TYPE_CHECKING
 
 from ..bayes_core import BayesOptimal, UtilitySpec
-from ..core import OptimizationResult
+
+if TYPE_CHECKING:
+    import numpy as np
+    from numpy.typing import NDArray
+
+    from ..core import OptimizationResult
 
 
 def threshold(

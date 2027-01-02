@@ -36,7 +36,7 @@ class TestAlgorithmicComplexity:
         # Get vectorized metric
         try:
             f1_vectorized = get_metric_function("f1")
-        except (KeyError, AttributeError, ValueError):
+        except KeyError, AttributeError, ValueError:
             pytest.skip("Vectorized F1 metric not available")
 
         # Warm up and force garbage collection
@@ -99,7 +99,7 @@ class TestAlgorithmicComplexity:
                 # Verify result is valid
                 assert 0.0 <= threshold <= 1.0
 
-            except (ValueError, NotImplementedError, KeyError):
+            except ValueError, NotImplementedError, KeyError:
                 # Method might not be available
                 times[method] = float("inf")
 
@@ -134,7 +134,7 @@ class TestAlgorithmicComplexity:
                     f"Method {method} took {times[method]:.2f}s"
                 )
 
-            except (ValueError, NotImplementedError):
+            except ValueError, NotImplementedError:
                 # Method might not be available
                 continue
 

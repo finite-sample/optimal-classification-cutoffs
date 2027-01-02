@@ -195,7 +195,7 @@ class TestUtilityOptimization:
             # If it works, should return valid thresholds
             thresholds = result1.thresholds
             assert len(thresholds) == 3
-        except (NotImplementedError, ValueError, TypeError):
+        except NotImplementedError, ValueError, TypeError:
             # If not implemented, that's also acceptable
             # TypeError can occur for unsized object len() calls
             pass

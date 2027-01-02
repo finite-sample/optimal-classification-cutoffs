@@ -353,11 +353,11 @@ class TestMulticlassAccuracySemantics:
                     f"{computed_accuracy}"
                 )
 
-            except (NotImplementedError, ValueError):
+            except NotImplementedError, ValueError:
                 # If exclusive accuracy not implemented, just verify manual computation
                 assert 0 <= manual_accuracy <= 1
 
-        except (ValueError, NotImplementedError):
+        except ValueError, NotImplementedError:
             pytest.skip("Coordinate ascent or exclusive accuracy not available")
 
 
@@ -418,7 +418,7 @@ class TestMulticlassEdgeCases:
                     "Perfect separation should achieve perfect accuracy"
                 )
 
-            except (ValueError, NotImplementedError):
+            except ValueError, NotImplementedError:
                 continue  # Try other methods
 
     def test_ambiguous_cases(self):
